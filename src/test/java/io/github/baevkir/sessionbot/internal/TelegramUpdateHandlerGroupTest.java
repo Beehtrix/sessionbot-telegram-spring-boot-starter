@@ -21,6 +21,7 @@ import org.mockito.Mockito;
 import org.reactivestreams.Publisher;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -423,6 +424,36 @@ class TelegramUpdateHandlerGroupTest {
             .verifyComplete();
 
         assertThat(deletedIds()).containsExactly(500);
+    }
+
+    @Test
+    void anotherMembersTapOnACardPromptIsNotTheirs() throws Exception {
+        var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
+        try (var tasks = new AnnotationConfigApplicationContext()) {
+            tasks.register(FixtureCommandConfig.class);
+            tasks.registerBean(ScreenPromptsTest.TaskCommand.class, ScreenPromptsTest.TaskCommand::new);
+            tasks.registerBean("dueRenderer", ScreenPromptsTest.DueRenderer.class, ScreenPromptsTest.DueRenderer::new);
+            tasks.registerBean(ResponseExecutor.class,
+                () -> ScreenPromptsTest.responseExecutor(tasks, new ExecutorMessageSender(executor)));
+            tasks.refresh();
+            List<RegisteredCommand> commands = List.of(
+                new DispatcherBotCommand(tasks.getBean(ScreenPromptsTest.TaskCommand.class), tasks));
+            commandsFactory = new CommandsFactory(new HelpCommand(commands, Fixtures.labels(Locale.ENGLISH)), commands);
+            commandsFactory.start();
+            var updates = Flux.just(
+                wrap(groupTapUpdate(1, 100, alice(), "/task")),
+                wrap(groupTapUpdate(2, 100, bob(), "today")));
+
+            StepVerifier.create(handler().handleUpdates(updates)).thenConsumeWhile(sent -> true).verifyComplete();
+        }
+
+        assertThat(tapAnswers()).filteredOn(answer -> "cb-2".equals(answer.getCallbackQueryId()))
+            .extracting(AnswerCallbackQuery::getText)
+            .containsExactly("This question is for another member");
+        assertThat(executed()).filteredOn(EditMessageText.class::isInstance)
+            .extracting(edit -> ((EditMessageText) edit).getText())
+            .isNotEmpty()
+            .doesNotContain("Due today");
     }
 
     @Test

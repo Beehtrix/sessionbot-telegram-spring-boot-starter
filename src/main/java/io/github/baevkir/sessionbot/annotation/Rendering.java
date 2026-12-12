@@ -2,6 +2,7 @@ package io.github.baevkir.sessionbot.annotation;
 
 import io.github.baevkir.sessionbot.render.OptionsProvider;
 import io.github.baevkir.sessionbot.render.ParameterRenderer;
+import io.github.baevkir.sessionbot.render.ScreenParameterRenderer;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -12,7 +13,10 @@ import java.lang.annotation.Target;
 @Target({})
 public @interface Rendering {
     String name() default "defaultParameterRenderer";
-    Class<? extends ParameterRenderer> type() default ParameterRenderer.class;
+
+    /** A {@link ParameterRenderer} or {@link ScreenParameterRenderer} bean type; another type fails startup. */
+    Class<?> type() default ParameterRenderer.class;
+
     RenderingOption[] options() default {};
 
     /** A bean that computes the options for the conversation, instead of {@link #options()}. */

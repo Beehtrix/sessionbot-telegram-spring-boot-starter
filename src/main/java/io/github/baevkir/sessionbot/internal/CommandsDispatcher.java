@@ -9,6 +9,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.github.baevkir.sessionbot.annotation.BotCommand;
 import io.github.baevkir.sessionbot.render.ParameterRenderer;
 import io.github.baevkir.sessionbot.render.ParameterRequest;
+import io.github.baevkir.sessionbot.render.ScreenParameterRenderer;
 import io.github.baevkir.sessionbot.error.BotCommandException;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import lombok.AccessLevel;
@@ -39,6 +40,8 @@ import java.util.*;
  */
 @Slf4j
 public class CommandsDispatcher {
+    private static final String DEFAULT_RENDERER = "defaultParameterRenderer";
+
     private final Object command;
     @Getter private final String commandId;
     @Getter private final String commandDescription;
@@ -81,6 +84,10 @@ public class CommandsDispatcher {
         this.parameterOptions = new ParameterOptions(commandId, methodMatcher.getMethods(), applicationContext, mapper,
             resolveBeans);
         this.applicationContext = applicationContext;
+        if (resolveBeans && applicationContext.containsBean(DEFAULT_RENDERER)) {
+            // the options prompt and the built-in renderers take it as one, so a bean of another type fails startup
+            applicationContext.getBean(DEFAULT_RENDERER, ParameterRenderer.class);
+        }
     }
 
     /** A hidden command, keyed by the action, for one {@code @OnCallback} method; the action binds from the first answers. */
@@ -99,12 +106,12 @@ public class CommandsDispatcher {
             checked(name, MethodMatcher.forCommand(bean, methods)), null, applicationContext, resolveBeans);
     }
 
-    public InvocationResult invoke(CommandContext context) {
+    public InvocationResult invoke(ConversationState context) {
         return invoke(context, OptionalInt.empty());
     }
 
     /** Invokes the matched method, or asks the parameter at {@code requestedPosition}, else the first one missing. */
-    public InvocationResult invoke(CommandContext context, OptionalInt requestedPosition) {
+    public InvocationResult invoke(ConversationState context, OptionalInt requestedPosition) {
         var invocationResult = new InvocationResult();
         log.debug("Invoking command '{}' with answers {}", commandId, context.getAnswers());
 
@@ -291,7 +298,7 @@ public class CommandsDispatcher {
     }
 
     /** Asks again for a parameter whose answer was rejected, with a hint saying why. */
-    public Publisher<? extends PartialBotApiMethod<?>> reask(CommandContext context, RejectedAnswer rejected) {
+    public Publisher<? extends PartialBotApiMethod<?>> reask(ConversationState context, RejectedAnswer rejected) {
         log.debug("Answer for '{}' of command '{}' is {}, asking again", rejected.parameter().getName(), commandId,
             rejected.anOption() ? "not one of its options" : "not a valid value");
         var field = escapedDisplayName(rejected.parameter(), context);
@@ -301,7 +308,10 @@ public class CommandsDispatcher {
 
     private static MethodMatcher checked(String commandId, MethodMatcher methodMatcher) {
         // a record's own mistake first, which would otherwise read as a missing placeholder
-        methodMatcher.getMethods().forEach(method -> RecordChecks.check(commandId, method));
+        methodMatcher.getMethods().forEach(method -> {
+            RecordChecks.check(commandId, method);
+            RendererChecks.check(commandId, method);
+        });
         methodMatcher.getFallback().ifPresent(fallback -> {
             RecordChecks.check(commandId, fallback);
             RecordChecks.checkFallback(commandId, fallback);
@@ -561,19 +571,33 @@ public class CommandsDispatcher {
         return Optional.empty();
     }
 
-    /** Asks for a parameter, offering its options. */
+    /**
+     * Asks for a parameter, offering its options; a screen renderer's response runs as the conversation's prompt, and
+     * its failure is the command's.
+     */
     private Publisher<? extends PartialBotApiMethod<?>> prompt(ParameterDescriptor parameter, Integer index,
-                                                              CommandContext context, String text) {
+                                                              ConversationState conversation, String text) {
         var renderer = getRenderer(parameter);
-        return parameterOptions.of(parameter, context)
-            .<PartialBotApiMethod<?>>flatMapMany(options -> renderer.render(ParameterRequest.builder()
-                .index(index)
-                .text(text)
-                .parameterType(parameter.getParameterType())
-                .required(parameter.isRequired())
-                .context(context)
-                .options(options)
-                .build()));
+        return parameterOptions.of(parameter, conversation)
+            .<PartialBotApiMethod<?>>flatMapMany(options -> {
+                var request = ParameterRequest.builder()
+                    .index(index)
+                    .text(text)
+                    .parameterType(parameter.getParameterType())
+                    .required(parameter.isRequired())
+                    .context(conversation)
+                    .options(options)
+                    .build();
+                if (renderer instanceof ScreenParameterRenderer screenRenderer) {
+                    return Flux.from(screenRenderer.render(request))
+                        .concatMap(response -> applicationContext.getBean(ResponseExecutor.class)
+                            .prompt(response, conversation))
+                        .onErrorMap(error -> error instanceof BotCommandException
+                            ? error
+                            : new BotCommandException(conversation, error));
+                }
+                return ((ParameterRenderer) renderer).render(request);
+            });
     }
 
     /** Whether an answer is there to check; an optional parameter's skip (empty) or null marker is not. */
@@ -594,14 +618,20 @@ public class CommandsDispatcher {
     }
 
     private ParameterRenderer getDefaultRenderer() {
-        return applicationContext.getBean("defaultParameterRenderer", ParameterRenderer.class);
+        return applicationContext.getBean(DEFAULT_RENDERER, ParameterRenderer.class);
     }
 
-    private ParameterRenderer getRenderer(ParameterDescriptor parameter) {
-        if (parameter.getRendererType() != ParameterRenderer.class) {
-            return applicationContext.getBean(parameter.getRendererType());
+    /** The parameter's renderer, by its type if given, else by its name: a plain or a screen one. */
+    private Object getRenderer(ParameterDescriptor parameter) {
+        var renderer = parameter.getRendererType() != ParameterRenderer.class
+            ? applicationContext.getBean(parameter.getRendererType())
+            : applicationContext.getBean(parameter.getRenderer());
+        if (!(renderer instanceof ParameterRenderer) && !(renderer instanceof ScreenParameterRenderer)) {
+            throw new IllegalStateException("The renderer of parameter '" + parameter.getName() + "' of command '"
+                + commandId + "' is " + renderer.getClass().getName()
+                + ", which is neither a ParameterRenderer nor a ScreenParameterRenderer");
         }
-        return applicationContext.getBean(parameter.getRenderer(), ParameterRenderer.class);
+        return renderer;
     }
 
     private MethodDescriptor findInvokerMethod(CommandContext commandContext, InvocationResult invocationResult) {
