@@ -2,9 +2,12 @@ package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import io.github.baevkir.sessionbot.internal.ConversationState.Prompt;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.telegram.telegrambots.meta.api.objects.message.MaybeInaccessibleMessage;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
 
 import java.util.List;
 
@@ -405,5 +408,75 @@ class ConversationStateTest {
     void fillAnswersGoesBeforeThePendingAnswers() {
         var conversation = Fixtures.contextFor("/x?a").addUpdate(Fixtures.answerWrapper(2, 100, "b"));
         assertThat(conversation.fillAnswers(2, "null").getAnswers()).containsExactly("a", "null", "b");
+    }
+
+    @Nested
+    @DisplayName("kept prompts and the card")
+    class Cards {
+
+        private static final long CHAT_ID = Fixtures.CHAT_ID;
+        private static final String CHAT = String.valueOf(CHAT_ID);
+
+        @Test
+        void aKeptPromptIsAskedAndIsTheLatest() {
+            var conversation = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/task"));
+            conversation.asking(new AskedParameter("due", 0)).addKeptPrompt(MessageRef.chat(CHAT, 100));
+
+            assertThat(conversation.asked(MessageRef.chat(CHAT, 100))).isTrue();
+            assertThat(conversation.isKept(MessageRef.chat(CHAT, 100))).isTrue();
+            assertThat(conversation.latestPrompt()).map(Prompt::asked).contains(new AskedParameter("due", 0));
+            assertThat(conversation.getQuestionMessages()).isEmpty();
+        }
+
+        @Test
+        void anEditedSentPromptIsNotKept() {
+            var conversation = ConversationState.forCommand(Fixtures.commandWrapper("/task"));
+            conversation.asking(new AskedParameter("due", 0))
+                .addQuestionMessage(Fixtures.message(CHAT_ID, 200, "Due?"));
+            conversation.addKeptPrompt(MessageRef.chat(CHAT, 200));
+
+            assertThat(conversation.isKept(MessageRef.chat(CHAT, 200))).isFalse();
+            assertThat(conversation.getQuestionMessages()).extracting(Message::getMessageId).containsExactly(200);
+        }
+
+        @Test
+        void theOpeningCardIsTheCardUntilAPromptMovesIt() {
+            var conversation = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/task"));
+            assertThat(conversation.getCardRef()).contains(MessageRef.chat(CHAT, 100));
+
+            conversation.asking(new AskedParameter("due", 0)).moveCard(Fixtures.message(CHAT_ID, 500, "Due?"));
+
+            assertThat(conversation.getCardRef()).contains(MessageRef.chat(CHAT, 500));
+            assertThat(conversation.getCardMessage()).map(MaybeInaccessibleMessage::getMessageId).contains(500);
+            assertThat(conversation.getOpeningCallbackMessageRef()).contains(MessageRef.chat(CHAT, 100));
+            assertThat(conversation.isKept(MessageRef.chat(CHAT, 500))).isTrue();
+            assertThat(conversation.asked(MessageRef.chat(CHAT, 500))).isTrue();
+        }
+
+        @Test
+        void aTypedCommandHasNoCardUntilAPromptMovesOne() {
+            assertThat(ConversationState.forCommand(Fixtures.commandWrapper("/task")).getCardRef()).isEmpty();
+        }
+
+        @Test
+        void aRefreshKeepsTheCardAndTheKeptPrompts() {
+            var conversation = ConversationState.forCommand(Fixtures.commandWrapper("/task"));
+            conversation.asking(new AskedParameter("due", 0)).moveCard(Fixtures.message(CHAT_ID, 500, "Due?"));
+            conversation.addKeptPrompt(MessageRef.chat(CHAT, 300));
+
+            var refreshed = conversation.refresh(Fixtures.answerWrapper(2, 500, "#refreshContext"));
+
+            assertThat(refreshed.getCardRef()).contains(MessageRef.chat(CHAT, 500));
+            assertThat(refreshed.isKept(MessageRef.chat(CHAT, 300))).isTrue();
+        }
+
+        @Test
+        void aTapOnAKeptPromptAnswersItsPosition() {
+            var conversation = ConversationState.forCommand(Fixtures.commandWrapper("/task?a"));
+            conversation.asking(new AskedParameter("due", 1)).addKeptPrompt(MessageRef.chat(CHAT, 100));
+            conversation.addUpdate(Fixtures.answerWrapper(2, 100, "x"));
+
+            assertThat(conversation.getAnswers()).containsExactly("a", "x");
+        }
     }
 }

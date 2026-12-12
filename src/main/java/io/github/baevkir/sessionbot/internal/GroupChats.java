@@ -145,8 +145,8 @@ final class GroupChats {
     }
 
     /**
-     * The conversation's prompts, each once, since a prompt edited in place is recorded again; a prompt whose ref
-     * Telegram's data cannot make is left out, so it stays in the chat.
+     * The conversation's prompts, each once, since a prompt edited in place is recorded again; a kept prompt, and one
+     * whose ref Telegram's data cannot make, are left out, so they stay in the chat.
      */
     private static Set<MessageRef> prompts(ConversationState conversation) {
         var prompts = new LinkedHashSet<MessageRef>();
@@ -157,6 +157,7 @@ final class GroupChats {
                 log.warn("A prompt of the conversation in chat {} is left in place", conversation.getChatId(), refused);
             }
         }
+        prompts.removeIf(conversation::isKept);
         return prompts;
     }
 

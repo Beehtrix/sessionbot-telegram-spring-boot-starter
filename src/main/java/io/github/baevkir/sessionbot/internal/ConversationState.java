@@ -11,10 +11,12 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 
 /**
  * The library's mutable side of a {@link CommandContext}: one chat's fold state and its
@@ -32,8 +34,12 @@ public final class ConversationState implements CommandContext {
     /** By template position, {@code null} where none is given yet; never ends with {@code null}. */
     private final List<String> answers = new ArrayList<>();
     private final List<Message> questionMessages = new ArrayList<>();
-    /** The prompts by the order they were first sent, an edit in place adding none. */
+    /** The prompts by the order they were first recorded, an edit in place adding none. */
     private final List<Prompt> prompts = new ArrayList<>();
+    /** The prompts a screen prompt showed by editing a message the conversation did not send: never deleted. */
+    private final Set<MessageRef> kept = new LinkedHashSet<>();
+    /** The message a screen prompt sent in place of the card; {@code null} while the card is the opening one. */
+    private Message card;
     private ContextState state = ContextState.open;
     private boolean pendingAnswersCommitted;
     /** The parameter the current step asks, recorded on each prompt it sends; {@code null} for none. */
@@ -152,7 +158,7 @@ public final class ConversationState implements CommandContext {
             .flatMap(ref -> prompts.stream().filter(prompt -> prompt.ref().equals(ref)).findFirst());
     }
 
-    /** The prompt sent last as a new message. */
+    /** The prompt recorded last; a prompt shown again for the parameter it asked keeps its place. */
     public Optional<Prompt> latestPrompt() {
         return prompts.isEmpty() ? Optional.empty() : Optional.of(prompts.getLast());
     }
@@ -217,9 +223,9 @@ public final class ConversationState implements CommandContext {
         return gap < 0 ? answers.size() : gap;
     }
 
-    /** Whether {@code prompt} is one of the conversation's question messages. */
+    /** Whether {@code prompt} is one of the conversation's prompts, kept ones included. */
     public boolean asked(MessageRef prompt) {
-        return questionMessages.stream().anyMatch(question -> prompt.equals(refOf(question)));
+        return prompts.stream().anyMatch(recorded -> recorded.ref().equals(prompt));
     }
 
     public ContextState getState() {
@@ -264,6 +270,8 @@ public final class ConversationState implements CommandContext {
         var refreshed = forCommand(openingUpdate);
         refreshed.questionMessages.addAll(questionMessages);
         refreshed.prompts.addAll(prompts);
+        refreshed.kept.addAll(kept);
+        refreshed.card = card;
         refreshed.updates.addAll(updates);
         return refreshed.addUpdate(update);
     }
@@ -276,16 +284,49 @@ public final class ConversationState implements CommandContext {
         Objects.requireNonNull(message, "Message is null");
         questionMessages.add(message);
         var ref = refOf(message);
-        if (ref == null) {
-            return this;
+        if (ref != null) {
+            recordPrompt(ref);
         }
-        var known = prompts.stream().filter(prompt -> prompt.ref().equals(ref)).findFirst();
-        if (known.isPresent() && Objects.equals(known.get().asked(), asking)) {
-            return this;
-        }
-        known.ifPresent(prompts::remove);
-        prompts.add(new Prompt(ref, asking));
         return this;
+    }
+
+    /**
+     * Records a message the current step showed by editing it as a prompt for the parameter the step asks. It is kept
+     * when the conversation ends, unless the conversation sent it as a prompt.
+     */
+    public ConversationState addKeptPrompt(MessageRef ref) {
+        Objects.requireNonNull(ref, "Message ref is null");
+        if (questionMessages.stream().noneMatch(question -> ref.equals(refOf(question)))) {
+            kept.add(ref);
+        }
+        return recordPrompt(ref);
+    }
+
+    /** Makes a message a screen prompt sent in place of the card the conversation's card, a kept prompt. */
+    public ConversationState moveCard(Message message) {
+        Objects.requireNonNull(message, "Message is null");
+        card = message;
+        var ref = refOf(message);
+        if (ref != null) {
+            kept.add(ref);
+            recordPrompt(ref);
+        }
+        return this;
+    }
+
+    /** The card screens are shown on: the message a screen prompt moved it to, else the opening card. */
+    public Optional<MessageRef> getCardRef() {
+        return card != null ? Optional.ofNullable(refOf(card)) : getOpeningCallbackMessageRef();
+    }
+
+    /** The card's message: the one a screen prompt moved it to, else the opening card. */
+    public Optional<MaybeInaccessibleMessage> getCardMessage() {
+        return card != null ? Optional.of(card) : getOpeningCallbackMessage();
+    }
+
+    /** Whether the message is left in the chat when the conversation ends. */
+    public boolean isKept(MessageRef ref) {
+        return kept.contains(ref);
     }
 
     public List<Message> getQuestionMessages() {
@@ -305,6 +346,34 @@ public final class ConversationState implements CommandContext {
             return List.of();
         }
         return getCurrentUpdate().map(UpdateWrapper::getAnswers).orElse(List.of());
+    }
+
+    /** The card of {@code context}: a conversation's own, else the opening card of any other context. */
+    static Optional<MessageRef> cardRefOf(CommandContext context) {
+        return context instanceof ConversationState conversation
+            ? conversation.getCardRef()
+            : context.getOpeningCallbackMessageRef();
+    }
+
+    /** The card's message of {@code context}: a conversation's own, else the opening card of any other context. */
+    static Optional<MaybeInaccessibleMessage> cardMessageOf(CommandContext context) {
+        return context instanceof ConversationState conversation
+            ? conversation.getCardMessage()
+            : context.getOpeningCallbackMessage();
+    }
+
+    /**
+     * Records {@code ref} as a prompt of the parameter the current step asks: a new one, or one asking another
+     * parameter, becomes the latest; one asking what it asked already keeps its place.
+     */
+    private ConversationState recordPrompt(MessageRef ref) {
+        var known = prompts.stream().filter(prompt -> prompt.ref().equals(ref)).findFirst();
+        if (known.isPresent() && Objects.equals(known.get().asked(), asking)) {
+            return this;
+        }
+        known.ifPresent(prompts::remove);
+        prompts.add(new Prompt(ref, asking));
+        return this;
     }
 
     /**
