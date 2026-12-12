@@ -321,6 +321,52 @@ A position past every template of the command, or a tap on a prompt whose parame
 has, is ignored. An `@OnCallback` action's components always start at position 0, so a tap on its button that
 carries a position is out of date.
 
+### Prompts as screens
+
+A renderer can prompt with a screen instead of Telegram methods: implement `ScreenParameterRenderer`, whose
+`render` returns a `Response`, and name it with `@Rendering(name = ...)` or `@Rendering(type = ...)` as any renderer.
+The request's text is HTML, so show it with `Text.trusted`:
+
+```java
+@Component("dueRenderer")
+public class DueRenderer implements ScreenParameterRenderer {
+
+    @Override
+    public Mono<Response> render(ParameterRequest request) {
+        var today = LocalDate.now();
+        return Mono.just(Response.onCard(Screen.of(Text.trusted(request.getText()))
+            .row(Button.data("Today", CommandBuilder.create().addAnswer(today.toString()).build()),
+                 Button.data("Tomorrow", CommandBuilder.create().addAnswer(today.plusDays(1).toString()).build()))));
+    }
+}
+
+@CommandMethod(arguments = "due&{task}&{due}")
+public Mono<Response> due(@Parameter("task") Long task,
+                          @Parameter(value = "due", rendering = @Rendering(name = "dueRenderer")) LocalDate due) {
+    return tasks.setDue(task, due).map(saved -> Response.onCard(cards.task(saved)));
+}
+```
+
+Tapped on a task card, `[Due date]` turns that card into the calendar, and the day tapped there shows the task on
+the same card again.
+
+- The response runs as a command's does: its screens are rendered before anything is sent, a toast answers the tap,
+  and every step is allowed. A rejected answer is asked again through the same renderer, the hint in the request's
+  text.
+- Every message a step shows is a prompt of the parameter: a tap on it or a reply to it answers it. A message the
+  response sends is deleted when the conversation ends, as any prompt is; a message it edits, the card above all,
+  stays in the chat.
+- The conversation's card is the message it was opened from by a tap. When a prompt's `onCard` has to send a message
+  instead (the command was typed, or the card is gone or cannot show the screen), that message becomes the card: the
+  later prompts, the command's own `Response.onCard` and `deleteCard`, and `ScreenSender.onCard` with the
+  conversation's context show on it, and it stays in the chat. `CommandContext.getOpeningCallbackMessage()` is still
+  the message the conversation was opened from.
+- In a group, a text prompt sent as a new message gets a `ForceReply` when it has no buttons and replies to the
+  member's latest message, as any prompt does; in a private conversation it goes to the member only.
+- `@Rendering(type = ...)` names a `ParameterRenderer` or a `ScreenParameterRenderer`; another type fails startup.
+  The default renderer and the built-in ones stay `ParameterRenderer`s, and so must an app's own
+  `defaultParameterRenderer` bean: a parameter that wants a screen names its renderer.
+
 ### The conversation: `CommandContext`
 
 A command method, guard, handler or renderer can take a `CommandContext` — a read-only view of the
@@ -1104,7 +1150,8 @@ name-qualified ones below, the same bean name:
   internal and no longer overridable beans; to change the reply to unknown or refused commands
   override `GuardDeniedHandler`, or handle plain text with a `TextHandler`.)
 - By name: the built-in `ParameterRenderer`s (`defaultParameterRenderer`, `textParameterRenderer`,
-  `booleanParameterRenderer`, `dateParameterRenderer`, `timeParameterRenderer`), the default
+  `booleanParameterRenderer`, `dateParameterRenderer`, `timeParameterRenderer`; each replaced by a
+  `ParameterRenderer`), the default
   `ErrorHandler`s (`botCommandErrorHandler`, `botAuthErrorHandler`) and
   `sessionbotLabelsMessageSource` (the `MessageSource` backing built-in labels).
 
