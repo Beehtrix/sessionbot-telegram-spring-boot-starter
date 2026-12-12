@@ -4,6 +4,7 @@ import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.UpdateWrapper;
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.ReplyParameters;
 import org.telegram.telegrambots.meta.api.objects.User;
@@ -91,6 +92,21 @@ final class GroupChats {
                 .messageId(messageId)
                 .allowSendingWithoutReply(true)
                 .build()));
+        }
+    }
+
+    /**
+     * Shapes a text prompt of the conversation: privately as {@code asPrompt}, in a group as {@code asGroupPrompt};
+     * any other send, or one in a private chat, is left as it is.
+     */
+    static void asPromptOf(PartialBotApiMethod<?> send, ConversationState conversation) {
+        if (!(send instanceof SendMessage prompt)) {
+            return;
+        }
+        if (conversation.isEphemeral()) {
+            asPrompt(prompt);
+        } else if (conversation.inGroup()) {
+            asGroupPrompt(prompt, conversation);
         }
     }
 

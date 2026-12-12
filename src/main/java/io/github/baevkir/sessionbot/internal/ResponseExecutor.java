@@ -10,11 +10,13 @@ import io.github.baevkir.sessionbot.screen.Response;
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.reactivestreams.Publisher;
 import org.telegram.telegrambots.meta.api.objects.User;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.util.Optional;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 /**
@@ -39,9 +41,31 @@ public class ResponseExecutor {
     }
 
     public Flux<PartialBotApiMethod<?>> execute(Response response, CommandContext context) {
+        return carryOut(response, context, screens, (step, shown) -> {
+        });
+    }
+
+    /**
+     * Carries out a response as a prompt of {@code conversation}: its text sends are shaped as the conversation's
+     * prompts, and each message a step shows is recorded as a prompt before the next step runs. A message sent anew is
+     * deleted at the end, but one a card step sends, which becomes the conversation's card; an edited one is kept.
+     */
+    public Flux<PartialBotApiMethod<?>> prompt(Response response, ConversationState conversation) {
+        return carryOut(response, conversation, screens.forPrompt(conversation),
+            (step, shown) -> record(step, shown, conversation));
+    }
+
+    private Flux<PartialBotApiMethod<?>> carryOut(Response response, CommandContext context,
+                                                  MessageScreenSender sender,
+                                                  BiConsumer<Response.Step, MessageScreenSender.Shown> outcome) {
         return Flux.defer(() -> {
             var viewer = context.getUser();
-            var calls = response.steps().stream().map(step -> call(step, context, viewer)).toList();
+            var calls = response.steps().stream()
+                .<Supplier<Flux<MessageScreenSender.Shown>>>map(step -> {
+                    var call = call(step, context, viewer, sender);
+                    return () -> Flux.from(call.get()).doOnNext(shown -> outcome.accept(step, shown));
+                })
+                .toList();
             var answer = response.answer().flatMap(given -> answer(given, context, viewer));
             return Flux.concat(
                 Mono.justOrEmpty(answer),
@@ -64,44 +88,56 @@ public class ResponseExecutor {
             .build());
     }
 
-    /** The step's call, its screen rendered now. */
-    private Supplier<Mono<?>> call(Response.Step step, CommandContext context, User viewer) {
+    /** The step's call, its screen rendered now; it emits where each screen it shows ended up. */
+    private Supplier<Publisher<MessageScreenSender.Shown>> call(Response.Step step, CommandContext context, User viewer,
+                                                                MessageScreenSender sender) {
         var chatId = context.getChatId();
         return switch (step) {
             case Response.OnCard onCard -> {
                 var rendered = renderer.render(onCard.screen(), viewer).requireSingle();
-                yield () -> screens.showOnCard(context, rendered);
+                yield () -> sender.shownOnCard(context, rendered);
             }
             case Response.Send send -> {
                 var rendered = sendable(renderer.render(send.screen(), viewer));
                 yield context.isEphemeral()
-                    ? () -> screens.sendEphemeral(context, rendered)
-                    : () -> screens.send(chatId, rendered);
+                    ? () -> sender.sentEphemeral(context, rendered)
+                    : () -> sender.sentScreen(chatId, rendered);
             }
             case Response.SendEphemeral send -> {
                 var rendered = sendable(renderer.render(send.screen(), viewer));
-                yield () -> screens.sendEphemeral(context, rendered);
+                yield () -> sender.sentEphemeral(context, rendered);
             }
             case Response.OnCardEphemeral onCard -> {
                 var rendered = renderer.render(onCard.screen(), viewer).requireSingle();
-                yield () -> screens.showOnCardEphemeral(context, rendered);
+                yield () -> sender.shownOnCardEphemeral(context, rendered);
             }
             case Response.Edit edit -> {
                 var rendered = renderer.render(edit.screen(), viewer).requireSingle();
-                yield () -> screens.show(context, MessageRef.chat(chatId, edit.messageId()), rendered);
+                yield () -> sender.shownOn(context, MessageRef.chat(chatId, edit.messageId()), rendered);
             }
             case Response.Show show -> {
                 var rendered = renderer.render(show.screen(), viewer).requireSingle();
-                yield () -> screens.show(context, show.card(), rendered);
+                yield () -> sender.shownOn(context, show.card(), rendered);
             }
-            case Response.DeleteCard ignored -> () -> deleteCard(context);
+            case Response.DeleteCard ignored -> () -> deleteCard(context).then(Mono.empty());
             case Response.Delete delete -> () -> Flux.fromIterable(delete.messageIds())
                 .concatMap(messageId -> remove(MessageRef.chat(chatId, messageId)))
-                .then();
+                .then(Mono.empty());
             case Response.Remove remove -> () -> Flux.fromIterable(remove.messages())
                 .concatMap(this::remove)
-                .then();
+                .then(Mono.empty());
         };
+    }
+
+    /** Records what a prompt's step showed: a card step's new message moves the card, an edit is kept. */
+    private static void record(Response.Step step, MessageScreenSender.Shown shown, ConversationState conversation) {
+        if (shown.sent() == null) {
+            conversation.addKeptPrompt(shown.ref());
+        } else if (step instanceof Response.OnCard || step instanceof Response.OnCardEphemeral) {
+            conversation.moveCard(shown.sent());
+        } else {
+            conversation.addQuestionMessage(shown.sent());
+        }
     }
 
     /** A screen a send step can send: a caption or keyboard change is no message, so the response fails now. */
@@ -113,13 +149,13 @@ public class ResponseExecutor {
         return rendered;
     }
 
-    private static Mono<Void> run(Supplier<Mono<?>> call, String chatId) {
-        return Mono.defer(call).then()
+    private static Mono<Void> run(Supplier<Flux<MessageScreenSender.Shown>> call, String chatId) {
+        return Flux.defer(call).then()
             .onErrorResume(error -> failed(error, "A response step in chat {} failed", chatId));
     }
 
     private Mono<Void> deleteCard(CommandContext context) {
-        return context.getOpeningCallbackMessageRef()
+        return ConversationState.cardRefOf(context)
             .map(this::remove)
             .orElseGet(() -> {
                 log.debug("No card to delete in chat {}", context.getChatId());

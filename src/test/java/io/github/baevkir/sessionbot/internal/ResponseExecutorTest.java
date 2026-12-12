@@ -10,6 +10,7 @@ import io.github.baevkir.sessionbot.screen.Response;
 import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -21,6 +22,9 @@ import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeral
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageMedia;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ForceReplyKeyboard;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
@@ -377,5 +381,142 @@ class ResponseExecutorTest {
 
     private static ConversationState tap() {
         return ConversationState.forCommand(Fixtures.buttonCommandWrapper("/x"));
+    }
+
+    @Nested
+    class Prompts {
+
+        @Test
+        void aSentPromptIsRecordedForDeletion() {
+            var conversation = asking(ConversationState.forCommand(Fixtures.commandWrapper("/task")));
+            when(sender.send(any())).thenReturn(Mono.just(Fixtures.message(CHAT_ID, 200, "Due?")));
+
+            executor.prompt(Response.send(Screen.of(Text.of("Due?"))), conversation).blockLast();
+
+            assertThat(conversation.getQuestionMessages()).extracting(Message::getMessageId).containsExactly(200);
+            assertThat(conversation.isKept(MessageRef.chat(CHAT, 200))).isFalse();
+            assertThat(conversation.asked(MessageRef.chat(CHAT, 200))).isTrue();
+        }
+
+        @Test
+        void aCardShownByAPromptIsAKeptPrompt() {
+            var conversation = asking(tap());
+
+            executor.prompt(Response.onCard(Screen.of(Text.of("Due?"))), conversation).blockLast();
+
+            assertThat(conversation.isKept(MessageRef.chat(CHAT, 100))).isTrue();
+            assertThat(conversation.asked(MessageRef.chat(CHAT, 100))).isTrue();
+            verify(sender, never()).send(any());
+        }
+
+        @Test
+        void aCardPromptWithoutACardMovesTheCardToItsMessage() {
+            var conversation = asking(ConversationState.forCommand(Fixtures.commandWrapper("/task")));
+            when(sender.send(any())).thenReturn(Mono.just(Fixtures.message(CHAT_ID, 500, "Due?")));
+
+            executor.prompt(Response.onCard(Screen.of(Text.of("Due?"))), conversation).blockLast();
+
+            assertThat(conversation.getCardRef()).contains(MessageRef.chat(CHAT, 500));
+            assertThat(conversation.isKept(MessageRef.chat(CHAT, 500))).isTrue();
+        }
+
+        @Test
+        void aCardThatCannotShowThePromptIsReplacedByTheNewCard() {
+            var conversation = asking(tap());
+            when(sender.send(any())).thenReturn(Mono.just(Fixtures.message(CHAT_ID, 501, "")));
+
+            executor.prompt(Response.onCard(Screen.contact("+100", "Ann")), conversation).blockLast();
+
+            assertThat(conversation.getCardRef()).contains(MessageRef.chat(CHAT, 501));
+            assertThat(conversation.isKept(MessageRef.chat(CHAT, 501))).isTrue();
+        }
+
+        @Test
+        void theCommandsOwnResultShowsOnTheMovedCard() {
+            var conversation = asking(ConversationState.forCommand(Fixtures.commandWrapper("/task")));
+            conversation.moveCard(Fixtures.message(CHAT_ID, 500, "Due?"));
+
+            executor.execute(Response.onCard(Screen.of(Text.of("Done"))), conversation).blockLast();
+
+            var edit = ArgumentCaptor.forClass(EditMessageText.class);
+            verify(sender).edit(edit.capture());
+            assertThat(edit.getValue().getMessageId()).isEqualTo(500);
+        }
+
+        @Test
+        void deleteCardDeletesTheMovedCard() {
+            var conversation = asking(tap());
+            conversation.moveCard(Fixtures.message(CHAT_ID, 500, "Due?"));
+
+            executor.execute(Response.deleteCard(), conversation).blockLast();
+
+            verify(sender).delete(CHAT, 500);
+        }
+
+        @Test
+        void aPromptEditingASentPromptLeavesItDeletable() {
+            var conversation = asking(ConversationState.forCommand(Fixtures.commandWrapper("/task")));
+            conversation.addQuestionMessage(Fixtures.message(CHAT_ID, 200, "May"));
+
+            executor.prompt(Response.edit(200, Screen.of(Text.of("June"))), conversation).blockLast();
+
+            assertThat(conversation.isKept(MessageRef.chat(CHAT, 200))).isFalse();
+            assertThat(conversation.getQuestionMessages()).extracting(Message::getMessageId).containsExactly(200);
+        }
+
+        @Test
+        void anEditOfAnotherMessageIsAKeptPrompt() {
+            var conversation = asking(ConversationState.forCommand(Fixtures.commandWrapper("/task")));
+
+            executor.prompt(Response.edit(300, Screen.of(Text.of("Due?"))), conversation).blockLast();
+
+            assertThat(conversation.isKept(MessageRef.chat(CHAT, 300))).isTrue();
+            assertThat(conversation.asked(MessageRef.chat(CHAT, 300))).isTrue();
+        }
+
+        @Test
+        void everyMessageOfAnAlbumPromptIsDeletable() {
+            var conversation = asking(ConversationState.forCommand(Fixtures.commandWrapper("/task")));
+            when(sender.sendMediaGroup(any())).thenReturn(Mono.just(List.of(
+                Fixtures.message(CHAT_ID, 201, ""), Fixtures.message(CHAT_ID, 202, ""))));
+
+            var album = Screen.album(Screen.photo(Media.id("first")), Screen.photo(Media.id("second")));
+            executor.prompt(Response.send(album), conversation).blockLast();
+
+            assertThat(conversation.getQuestionMessages()).extracting(Message::getMessageId).containsExactly(201, 202);
+        }
+
+        @Test
+        void aGroupPromptWithoutButtonsIsAForceReplyToTheMember() {
+            var conversation = asking(inGroup());
+
+            executor.prompt(Response.send(Screen.of(Text.of("Due?"))), conversation).blockLast();
+
+            var send = sent();
+            assertThat(send.getReplyMarkup()).isInstanceOf(ForceReplyKeyboard.class);
+            assertThat(send.getReplyParameters().getMessageId()).isEqualTo(10);
+        }
+
+        @Test
+        void aCommandsOwnSendIsNotShaped() {
+            var conversation = asking(inGroup());
+
+            executor.execute(Response.send(Screen.of(Text.of("Done"))), conversation).blockLast();
+
+            var send = sent();
+            assertThat(send.getReplyMarkup()).isNull();
+            assertThat(send.getReplyParameters()).isNull();
+            assertThat(conversation.getQuestionMessages()).isEmpty();
+        }
+
+        private static ConversationState asking(ConversationState conversation) {
+            return conversation.asking(new AskedParameter("due", 0)).startProgress();
+        }
+
+        /** A group conversation alice opened with her message 10. */
+        private static ConversationState inGroup() {
+            return ConversationState.forCommand(
+                Fixtures.wrap(Fixtures.groupMessageUpdate(1, 10, Fixtures.alice(), "/task")));
+        }
     }
 }

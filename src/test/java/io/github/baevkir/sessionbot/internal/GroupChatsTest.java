@@ -303,6 +303,28 @@ class GroupChatsTest {
             .isInstanceOfSatisfying(DeleteMessage.class, delete -> assertThat(delete.getMessageId()).isEqualTo(200));
     }
 
+    @Test
+    void asPromptOfAnEphemeralConversationIsAForceReplyOnly() {
+        var conversation = waitingPrivately(Fixtures.alice(), 7001, 900);
+        var prompt = prompt();
+
+        GroupChats.asPromptOf(prompt, conversation);
+
+        assertThat(prompt.getReplyMarkup()).isInstanceOf(ForceReplyKeyboard.class);
+        assertThat(prompt.getReplyParameters()).isNull();
+    }
+
+    @Test
+    void asPromptOfAPrivateChatLeavesTheSendAlone() {
+        var conversation = ConversationState.forCommand(Fixtures.commandWrapper("/order"));
+        var prompt = prompt();
+
+        GroupChats.asPromptOf(prompt, conversation);
+
+        assertThat(prompt.getReplyMarkup()).isNull();
+        assertThat(prompt.getReplyParameters()).isNull();
+    }
+
     private static SendMessage prompt() {
         return SendMessage.builder().chatId(Fixtures.GROUP_ID).text("product?").build();
     }
