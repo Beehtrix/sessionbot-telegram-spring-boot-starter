@@ -103,6 +103,14 @@ class OfflineCommandChecksTest {
                 "needs a description"));
     }
 
+    @DisplayName("a visible @BotCommand without a description fails offline")
+    @Test
+    void anUndescribedCommandFailsWithoutAToken() {
+        offline.withBean(UndescribedCommand.class)
+            .run(context -> assertFails(context, "UndescribedCommand (@BotCommand /undescribed)",
+                "needs a description"));
+    }
+
     @DisplayName("a guarded @OnCommand needs no guard bean offline")
     @Test
     void aGuardedCommandMethodNeedsNoGuardBeanWithoutAToken() {
@@ -140,7 +148,7 @@ class OfflineCommandChecksTest {
         return SendMessage.builder().chatId("42").text(text).build();
     }
 
-    @BotCommand("order")
+    @BotCommand(value = "order", description = "Order")
     public static class OrderCommand {
 
         @CommandMethod(arguments = "buy&{product}")
@@ -149,7 +157,7 @@ class OfflineCommandChecksTest {
         }
     }
 
-    @BotCommand("order")
+    @BotCommand(value = "order", description = "Order")
     public static class SecondOrderCommand {
 
         @CommandMethod
@@ -158,7 +166,7 @@ class OfflineCommandChecksTest {
         }
     }
 
-    @BotCommand("help")
+    @BotCommand(value = "help", description = "Help")
     public static class HelpClashCommand {
 
         @CommandMethod
@@ -167,7 +175,16 @@ class OfflineCommandChecksTest {
         }
     }
 
-    @BotCommand("unplaced")
+    @BotCommand("undescribed")
+    public static class UndescribedCommand {
+
+        @CommandMethod
+        public SendMessage run() {
+            return reply("run");
+        }
+    }
+
+    @BotCommand(value = "unplaced", description = "Unplaced")
     public static class UnplacedCommand {
 
         @CommandMethod(arguments = "buy")
@@ -176,7 +193,7 @@ class OfflineCommandChecksTest {
         }
     }
 
-    @BotCommand("asking")
+    @BotCommand(value = "asking", description = "Asking")
     public static class AskingFallbackCommand {
 
         @CommandFallback
@@ -185,7 +202,7 @@ class OfflineCommandChecksTest {
         }
     }
 
-    @BotCommand("both")
+    @BotCommand(value = "both", description = "Both")
     public static class BothSourcesCommand {
 
         @CommandMethod(arguments = "pick&{choice}")
@@ -196,7 +213,7 @@ class OfflineCommandChecksTest {
     }
 
     @Guarded(AbsentGuard.class)
-    @BotCommand("guarded")
+    @BotCommand(value = "guarded", description = "Guarded")
     public static class GuardedCommand {
 
         @CommandMethod
@@ -205,7 +222,7 @@ class OfflineCommandChecksTest {
         }
     }
 
-    @BotCommand("provided")
+    @BotCommand(value = "provided", description = "Provided")
     public static class ProvidedCommand {
 
         @CommandMethod(arguments = "pick&{choice}")

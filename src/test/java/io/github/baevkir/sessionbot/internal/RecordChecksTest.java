@@ -88,56 +88,56 @@ class RecordChecksTest {
             .hasMessageContainingAll(fragments);
     }
 
-    @BotCommand("twice")
+    @BotCommand(value = "twice", description = "Twice")
     public static class NameTwice {
         @CommandMethod(arguments = "go&{street}&{house}")
         public void go(@Parameter("street") String street, Delivery delivery) {
         }
     }
 
-    @BotCommand("tally")
+    @BotCommand(value = "tally", description = "Tally")
     public static class OptionalPrimitive {
         @CommandMethod(arguments = "tally&{count}")
         public void tally(Count count) {
         }
     }
 
-    @BotCommand("boxes")
+    @BotCommand(value = "boxes", description = "Boxes")
     public static class Generic {
         @CommandMethod(arguments = "put&{value}")
         public void put(Box<String> box) {
         }
     }
 
-    @BotCommand("notes")
+    @BotCommand(value = "notes", description = "Notes")
     public static class Injected {
         @CommandMethod(arguments = "note&{text}&{from}")
         public void note(Note note) {
         }
     }
 
-    @BotCommand("place")
+    @BotCommand(value = "place", description = "Place")
     public static class TwoRecords {
         @CommandMethod(arguments = "place&{street}&{house}")
         public void place(Street street, House house) {
         }
     }
 
-    @BotCommand("pick")
+    @BotCommand(value = "pick", description = "Pick")
     public static class NoOptions {
         @CommandMethod(arguments = "pick&{choice}")
         public void pick(Pick pick) {
         }
     }
 
-    @BotCommand("nested")
+    @BotCommand(value = "nested", description = "Nested")
     public static class Nested {
         @CommandMethod(arguments = "ship&{name}&{parcel}")
         public void ship(Shipment shipment) {
         }
     }
 
-    @BotCommand("valued")
+    @BotCommand(value = "valued", description = "Valued")
     public static class NestedValue {
         @CommandMethod(arguments = "ship&{name}&{parcel}")
         public void ship(LabelledShipment shipment) {

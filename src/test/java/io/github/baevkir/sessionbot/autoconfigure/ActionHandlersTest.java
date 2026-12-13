@@ -184,7 +184,7 @@ class ActionHandlersTest {
         }
     }
 
-    @BotCommand("sb")
+    @BotCommand(value = "sb", description = "Sb")
     public static class SbCommand {
 
         @CommandMethod

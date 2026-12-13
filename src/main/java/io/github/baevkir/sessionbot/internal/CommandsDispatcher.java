@@ -325,6 +325,14 @@ public class CommandsDispatcher {
         var commandType = ClassUtils.getUserClass(AopUtils.getTargetClass(command));
         var botCommand = AnnotatedElementUtils.findMergedAnnotation(commandType, BotCommand.class);
         Assert.notNull(botCommand, () -> commandType.getName() + " is not annotated with @BotCommand");
+        if (!botCommand.hidden()) {
+            MenuEntryChecks.nameProblem(botCommand.value())
+                .or(() -> MenuEntryChecks.descriptionProblem(botCommand.description()))
+                .ifPresent(problem -> {
+                    throw new IllegalStateException(commandType.getSimpleName() + " (@BotCommand /"
+                        + botCommand.value() + "): " + problem);
+                });
+        }
         return botCommand;
     }
 

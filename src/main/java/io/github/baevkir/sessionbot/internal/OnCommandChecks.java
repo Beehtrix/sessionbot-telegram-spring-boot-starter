@@ -14,13 +14,11 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /** The startup checks of one {@code @OnCommand} command: its name, its methods, and what they declare. */
 final class OnCommandChecks {
     private static final String RESERVED_CHARACTERS = "/@?&#:%";
-    private static final Pattern MENU_NAME = Pattern.compile("[a-z0-9_]{1,32}");
     private static final List<Class<? extends Annotation>> OTHER_ROLES =
         List.of(CommandMethod.class, CommandFallback.class, OnCallback.class);
 
@@ -38,9 +36,12 @@ final class OnCommandChecks {
         });
         checkParameterCounts(beanType, name, methods);
         checkAgreement(beanType, name, methods, declarations);
-        if (!hidden && declarations.stream().map(OnCommand::description).noneMatch(StringUtils::hasText)) {
-            throw misdeclared(beanType, name, methods.getFirst(),
-                "a command in the menu needs a description; give one, or make it hidden = true");
+        if (!hidden) {
+            var description = declarations.stream().map(OnCommand::description).filter(StringUtils::hasText)
+                .findFirst().orElse("");
+            MenuEntryChecks.descriptionProblem(description).ifPresent(problem -> {
+                throw misdeclared(beanType, name, methods.getFirst(), problem);
+            });
         }
     }
 
@@ -51,9 +52,10 @@ final class OnCommandChecks {
             throw misdeclared(beanType, name, method,
                 "the name is empty or holds whitespace or one of " + RESERVED_CHARACTERS);
         }
-        if (!hidden && !MENU_NAME.matcher(name).matches()) {
-            throw misdeclared(beanType, name, method, "a command in the menu needs a name of 1 to 32 lowercase "
-                + "Latin letters, digits or underscores; rename it, or make it hidden = true");
+        if (!hidden) {
+            MenuEntryChecks.nameProblem(name).ifPresent(problem -> {
+                throw misdeclared(beanType, name, method, problem);
+            });
         }
     }
 

@@ -13,6 +13,8 @@ public @interface BotCommand {
     /** The command id, which is also the bean's name. */
     @AliasFor(annotation = Component.class)
     String value();
+
+    /** Shown in {@code /help} and the menus; a visible command needs one. */
     String description() default "";
     boolean hidden() default false;
 

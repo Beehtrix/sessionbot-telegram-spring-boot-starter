@@ -105,7 +105,7 @@ class ProxiedCommandTest {
         SendMessage greet();
     }
 
-    @BotCommand("greet")
+    @BotCommand(value = "greet", description = "Greet")
     @Guarded(AllowGuard.class)
     public static class GreetCommand implements Greeting {
 
