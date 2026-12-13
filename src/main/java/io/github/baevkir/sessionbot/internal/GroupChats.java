@@ -4,6 +4,7 @@ import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.UpdateWrapper;
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.ReplyParameters;
 import org.telegram.telegrambots.meta.api.objects.User;
@@ -94,6 +95,21 @@ final class GroupChats {
         }
     }
 
+    /**
+     * Shapes a text prompt of the conversation: privately as {@code asPrompt}, in a group as {@code asGroupPrompt};
+     * any other send, or one in a private chat, is left as it is.
+     */
+    static void asPromptOf(PartialBotApiMethod<?> send, ConversationState conversation) {
+        if (!(send instanceof SendMessage prompt)) {
+            return;
+        }
+        if (conversation.isEphemeral()) {
+            asPrompt(prompt);
+        } else if (conversation.inGroup()) {
+            asGroupPrompt(prompt, conversation);
+        }
+    }
+
     /** Makes a prompt open its member's reply field: a selective {@code ForceReply} when it has no markup. */
     static void asPrompt(SendMessage prompt) {
         if (prompt.getReplyMarkup() == null) {
@@ -145,8 +161,8 @@ final class GroupChats {
     }
 
     /**
-     * The conversation's prompts, each once, since a prompt edited in place is recorded again; a prompt whose ref
-     * Telegram's data cannot make is left out, so it stays in the chat.
+     * The conversation's prompts, each once, since a prompt edited in place is recorded again; a kept prompt, and one
+     * whose ref Telegram's data cannot make, are left out, so they stay in the chat.
      */
     private static Set<MessageRef> prompts(ConversationState conversation) {
         var prompts = new LinkedHashSet<MessageRef>();
@@ -157,6 +173,7 @@ final class GroupChats {
                 log.warn("A prompt of the conversation in chat {} is left in place", conversation.getChatId(), refused);
             }
         }
+        prompts.removeIf(conversation::isKept);
         return prompts;
     }
 

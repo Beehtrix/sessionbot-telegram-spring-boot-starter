@@ -3,7 +3,6 @@ package io.github.baevkir.sessionbot.internal;
 import io.github.baevkir.sessionbot.render.OptionsProvider;
 import io.github.baevkir.sessionbot.render.ParameterOption;
 import io.github.baevkir.sessionbot.annotation.RenderingOption;
-import io.github.baevkir.sessionbot.render.ParameterRenderer;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -27,7 +26,7 @@ public class ParameterDescriptor {
     private boolean annotated;
     private boolean required;
     private String renderer;
-    private Class<? extends ParameterRenderer> rendererType;
+    private Class<?> rendererType;
     private List<ParameterOption> options;
     /** {@code null} when the options do not come from a provider. */
     private Class<? extends OptionsProvider> optionsProvider;

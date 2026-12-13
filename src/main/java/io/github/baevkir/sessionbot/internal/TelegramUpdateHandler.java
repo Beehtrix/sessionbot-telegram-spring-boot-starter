@@ -580,12 +580,8 @@ public class TelegramUpdateHandler {
                     return;
                 }
                 var asking = ContextState.progress.equals(context.getState());
-                if (asking && message instanceof SendMessage prompt) {
-                    if (context.isEphemeral()) {
-                        GroupChats.asPrompt(prompt);
-                    } else if (context.inGroup()) {
-                        GroupChats.asGroupPrompt(prompt, context);
-                    }
+                if (asking) {
+                    GroupChats.asPromptOf(message, context);
                 }
                 var result = executeResult(message, context);
                 if (result instanceof Message resultMessage && asking) {

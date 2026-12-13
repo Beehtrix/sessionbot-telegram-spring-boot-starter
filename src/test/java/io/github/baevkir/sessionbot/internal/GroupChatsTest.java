@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.internal.GroupChats.Route;
 import org.junit.jupiter.api.Test;
@@ -290,6 +291,38 @@ class GroupChatsTest {
         assertThat(GroupChats.promptDeletes(conversation))
             .singleElement()
             .isInstanceOfSatisfying(DeleteMessage.class, delete -> assertThat(delete.getMessageId()).isEqualTo(500));
+    }
+
+    @Test
+    void promptDeletesLeaveKeptPrompts() {
+        var conversation = waiting(Fixtures.alice(), 100, 200)
+            .addKeptPrompt(MessageRef.chat(String.valueOf(Fixtures.GROUP_ID), 300));
+
+        assertThat(GroupChats.promptDeletes(conversation))
+            .singleElement()
+            .isInstanceOfSatisfying(DeleteMessage.class, delete -> assertThat(delete.getMessageId()).isEqualTo(200));
+    }
+
+    @Test
+    void asPromptOfAnEphemeralConversationIsAForceReplyOnly() {
+        var conversation = waitingPrivately(Fixtures.alice(), 7001, 900);
+        var prompt = prompt();
+
+        GroupChats.asPromptOf(prompt, conversation);
+
+        assertThat(prompt.getReplyMarkup()).isInstanceOf(ForceReplyKeyboard.class);
+        assertThat(prompt.getReplyParameters()).isNull();
+    }
+
+    @Test
+    void asPromptOfAPrivateChatLeavesTheSendAlone() {
+        var conversation = ConversationState.forCommand(Fixtures.commandWrapper("/order"));
+        var prompt = prompt();
+
+        GroupChats.asPromptOf(prompt, conversation);
+
+        assertThat(prompt.getReplyMarkup()).isNull();
+        assertThat(prompt.getReplyParameters()).isNull();
     }
 
     private static SendMessage prompt() {
