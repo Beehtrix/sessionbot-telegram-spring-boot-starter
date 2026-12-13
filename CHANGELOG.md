@@ -18,6 +18,12 @@
 
 ### Changed
 
+- A command in the menu (a `@BotCommand` not `hidden`) without a description, with a name other than 1 to 32
+  lowercase Latin letters, digits or underscores, or with a description over 256 characters, fails startup, naming
+  its class (#130). It fails without a token too, so an app's test contexts fail with it. Telegram refused the whole
+  menu for one such entry and kept the menu it had, so the bot's menu went stale. A `{key}` label is not measured.
+  An `@OnCommand` description over 256 characters fails startup the same way. Give each such command a description,
+  shorten it, rename it, or make it `hidden = true`.
 - `@Rendering(type)` accepts any class: a `ParameterRenderer` or a `ScreenParameterRenderer`; another type fails
   startup. An app's `defaultParameterRenderer` bean must be a `ParameterRenderer`, and fails startup otherwise.
 - A tap on an older prompt changes that prompt's answer. It was taken as the answer to the current question, which

@@ -154,7 +154,7 @@ class CommandFallbackTest {
         return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text(text).build();
     }
 
-    @BotCommand("admin")
+    @BotCommand(value = "admin", description = "Admin")
     public static class AdminCommand {
 
         @CommandMethod
@@ -173,7 +173,7 @@ class CommandFallbackTest {
         }
     }
 
-    @BotCommand("nodefault")
+    @BotCommand(value = "nodefault", description = "Nodefault")
     public static class NoDefaultCommand {
 
         @CommandMethod(arguments = "show")
@@ -187,7 +187,7 @@ class CommandFallbackTest {
         }
     }
 
-    @BotCommand("two")
+    @BotCommand(value = "two", description = "Two")
     public static class TwoFallbacks {
 
         @CommandFallback
@@ -201,7 +201,7 @@ class CommandFallbackTest {
         }
     }
 
-    @BotCommand("both")
+    @BotCommand(value = "both", description = "Both")
     public static class BothAnnotations {
 
         @CommandMethod
@@ -211,7 +211,7 @@ class CommandFallbackTest {
         }
     }
 
-    @BotCommand("asking")
+    @BotCommand(value = "asking", description = "Asking")
     public static class AskingFallback {
 
         @CommandFallback
@@ -220,7 +220,7 @@ class CommandFallbackTest {
         }
     }
 
-    @BotCommand("recorded")
+    @BotCommand(value = "recorded", description = "Recorded")
     public static class RecordFallback {
 
         @CommandFallback
@@ -229,7 +229,7 @@ class CommandFallbackTest {
         }
     }
 
-    @BotCommand("empty")
+    @BotCommand(value = "empty", description = "Empty")
     public static class EmptyRecordFallback {
 
         @CommandFallback

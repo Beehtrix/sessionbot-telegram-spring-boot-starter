@@ -23,7 +23,7 @@ class DispatcherBotCommandGuardsTest {
     }
 
     @Guarded(AllowGuard.class)
-    @BotCommand("guarded")
+    @BotCommand(value = "guarded", description = "Guarded")
     public static class GuardedCommand {
         @CommandMethod
         public SendMessage run() {
@@ -31,7 +31,7 @@ class DispatcherBotCommandGuardsTest {
         }
     }
 
-    @BotCommand("open")
+    @BotCommand(value = "open", description = "Open")
     public static class OpenCommand {
         @CommandMethod
         public SendMessage run() {

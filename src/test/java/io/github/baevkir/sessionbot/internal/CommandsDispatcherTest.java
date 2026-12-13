@@ -346,7 +346,7 @@ class CommandsDispatcherTest {
         assertThat(orderDispatcher.isEphemeral()).isFalse();
     }
 
-    @BotCommand(value = "secret", ephemeral = true)
+    @BotCommand(value = "secret", description = "Secret", ephemeral = true)
     public static class SecretCommand {
 
         @CommandMethod
@@ -355,7 +355,7 @@ class CommandsDispatcherTest {
         }
     }
 
-    @BotCommand("amount")
+    @BotCommand(value = "amount", description = "Amount")
     public static class AmountCommand {
 
         @CommandMethod(arguments = "{amount}")

@@ -88,7 +88,7 @@ class TemplateChecksTest {
     }
 
     /** A slot read through {@code CommandContext.getAnswers()}, not a {@code @Parameter}. */
-    @BotCommand("unbound")
+    @BotCommand(value = "unbound", description = "Unbound")
     static class Unbound {
 
         @CommandMethod(arguments = "{listId}&delete")
@@ -96,7 +96,7 @@ class TemplateChecksTest {
         }
     }
 
-    @BotCommand("partial")
+    @BotCommand(value = "partial", description = "Partial")
     static class PartialRecord {
 
         @CommandMethod(arguments = "buy&{street}")
@@ -104,7 +104,7 @@ class TemplateChecksTest {
         }
     }
 
-    @BotCommand("unplaced")
+    @BotCommand(value = "unplaced", description = "Unplaced")
     static class Unplaced {
 
         @CommandMethod(arguments = "buy")
@@ -112,7 +112,7 @@ class TemplateChecksTest {
         }
     }
 
-    @BotCommand("default")
+    @BotCommand(value = "default", description = "Default")
     static class DefaultWithParameter {
 
         @CommandMethod
@@ -120,7 +120,7 @@ class TemplateChecksTest {
         }
     }
 
-    @BotCommand("shape")
+    @BotCommand(value = "shape", description = "Shape")
     static class SameShape {
 
         @CommandMethod(arguments = "{a}&{b}")
@@ -132,7 +132,7 @@ class TemplateChecksTest {
         }
     }
 
-    @BotCommand("crossed")
+    @BotCommand(value = "crossed", description = "Crossed")
     static class Crossed {
 
         @CommandMethod(arguments = "x&{a}")
@@ -144,7 +144,7 @@ class TemplateChecksTest {
         }
     }
 
-    @BotCommand("default")
+    @BotCommand(value = "default", description = "Default")
     static class DefaultAndOne {
 
         @CommandMethod
@@ -156,7 +156,7 @@ class TemplateChecksTest {
         }
     }
 
-    @BotCommand("default")
+    @BotCommand(value = "default", description = "Default")
     static class DefaultAndTwo {
 
         @CommandMethod
@@ -172,7 +172,7 @@ class TemplateChecksTest {
         }
     }
 
-    @BotCommand("settings")
+    @BotCommand(value = "settings", description = "Settings")
     static class Settled {
 
         @CommandMethod(arguments = "lang&{code}")
@@ -188,7 +188,7 @@ class TemplateChecksTest {
         }
     }
 
-    @BotCommand("partly")
+    @BotCommand(value = "partly", description = "Partly")
     static class PartlySettled {
 
         @CommandMethod(arguments = "{a}&{b}")
@@ -204,7 +204,7 @@ class TemplateChecksTest {
         }
     }
 
-    @BotCommand("scores")
+    @BotCommand(value = "scores", description = "Scores")
     static class DifferentScores {
 
         @CommandMethod(arguments = "buy&{p}")
@@ -220,7 +220,7 @@ class TemplateChecksTest {
         }
     }
 
-    @BotCommand("literals")
+    @BotCommand(value = "literals", description = "Literals")
     static class DistinctLiterals {
 
         @CommandMethod(arguments = "buy&{p}")

@@ -77,7 +77,7 @@ class KeptMessagesTest {
             .toList();
     }
 
-    @BotCommand("keep")
+    @BotCommand(value = "keep", description = "Keep")
     public static class KeepCommand {
 
         @CommandMethod(arguments = "{due}")

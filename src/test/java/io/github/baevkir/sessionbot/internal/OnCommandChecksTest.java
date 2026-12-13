@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OnCommandChecksTest {
+    private static final String CHARACTERS_64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     private AnnotationConfigApplicationContext context;
 
@@ -103,6 +104,12 @@ class OnCommandChecksTest {
     }
 
     @Test
+    void aDescriptionOverTheMenuLimitFails() {
+        assertFails(new LongDescription(), "list", "LongDescription.list (@OnCommand /list)", "257 characters",
+            "at most 256");
+    }
+
+    @Test
     void aMethodThatIsAlsoACommandMethodFails() {
         assertFails(new AlsoCommandMethod(), "list", "AlsoCommandMethod.list", "@CommandMethod");
     }
@@ -139,6 +146,12 @@ class OnCommandChecksTest {
         assertThatThrownBy(() -> command(bean, name))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContainingAll(fragments);
+    }
+
+    public static class LongDescription {
+        @OnCommand(value = "list", description = CHARACTERS_64 + CHARACTERS_64 + CHARACTERS_64 + CHARACTERS_64 + "!")
+        public void list() {
+        }
     }
 
     public static class EmptyName {

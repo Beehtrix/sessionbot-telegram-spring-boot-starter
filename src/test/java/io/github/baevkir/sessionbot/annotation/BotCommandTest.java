@@ -24,7 +24,7 @@ class BotCommandTest {
         }
     }
 
-    @BotCommand("ping")
+    @BotCommand(value = "ping", description = "Ping")
     static class PingCommand {
     }
 }

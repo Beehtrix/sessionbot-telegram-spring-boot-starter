@@ -165,7 +165,7 @@ class AnswerPositionsTest {
         return Fixtures.wrap(Fixtures.messageUpdate(updateId, Fixtures.CHAT_ID, 100 + updateId, text));
     }
 
-    @BotCommand("shop")
+    @BotCommand(value = "shop", description = "Shop")
     public static class ShopCommand {
 
         @CommandMethod
@@ -181,7 +181,7 @@ class AnswerPositionsTest {
         }
     }
 
-    @BotCommand("cart")
+    @BotCommand(value = "cart", description = "Cart")
     public static class CartCommand {
 
         @CommandMethod(arguments = "{product}")
@@ -195,7 +195,7 @@ class AnswerPositionsTest {
         }
     }
 
-    @BotCommand("wiz")
+    @BotCommand(value = "wiz", description = "Wiz")
     public static class WizardCommand {
 
         @CommandMethod(arguments = "{first}&{second}&{third}")
@@ -205,7 +205,7 @@ class AnswerPositionsTest {
         }
     }
 
-    @BotCommand("trip")
+    @BotCommand(value = "trip", description = "Trip")
     public static class TripCommand {
 
         @CommandMethod(arguments = "{date}&{note}")
@@ -220,7 +220,7 @@ class AnswerPositionsTest {
         }
     }
 
-    @BotCommand("opt")
+    @BotCommand(value = "opt", description = "Opt")
     public static class OptionalCommand {
 
         @CommandMethod(arguments = "{first}&{second}&{third}")

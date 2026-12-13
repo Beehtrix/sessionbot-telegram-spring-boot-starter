@@ -334,7 +334,7 @@ class SessionBotAutoConfigurationTest {
                 .run(context -> assertThat(context).hasNotFailed().hasSingleBean(MenuCommand.class));
     }
 
-    @BotCommand("lists")
+    @BotCommand(value = "lists", description = "Lists")
     public static class ListsCommand {
 
         private final ScreenSender screens;
@@ -349,7 +349,7 @@ class SessionBotAutoConfigurationTest {
         }
     }
 
-    @BotCommand("unplaced")
+    @BotCommand(value = "unplaced", description = "Unplaced")
     public static class UnplacedCommand {
 
         @CommandMethod(arguments = "buy")
@@ -402,7 +402,7 @@ class SessionBotAutoConfigurationTest {
     record MenuReconciler(CommandMenuService menus) {
     }
 
-    @BotCommand("menu")
+    @BotCommand(value = "menu", description = "Menu")
     public static class MenuCommand {
 
         private final MenuReconciler reconciler;

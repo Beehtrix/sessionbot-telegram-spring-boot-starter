@@ -104,13 +104,18 @@ public class PingCommand {
 
 The bot now answers `/ping` with "pong".
 
+A command in the menu (any command not `hidden`) needs a description of at most 256 characters and a name of 1 to 32
+lowercase Latin letters, digits or underscores, since Telegram refuses the whole menu for one entry it does not take.
+Startup fails otherwise, naming the class (`PingCommand (@BotCommand /ping)`). A `{key}` label is not measured: it is
+resolved in each language.
+
 ## Parameters
 
 A command method can require one or more answers, matched against a literal-and-`{placeholder}`
 template declared on `@CommandMethod(arguments = ...)`:
 
 ```java
-@BotCommand("order")
+@BotCommand(value = "order", description = "Order a product")
 public class OrderCommand {
 
     @CommandMethod(arguments = "buy&{product}")
@@ -258,7 +263,7 @@ public class TaskCommands {
     public Mono<Response> copy(CopyTask action, NewTask task) { ... }
 }
 
-@BotCommand("order")
+@BotCommand(value = "order", description = "Order a product")
 public class OrderCommand {
 
     public record Purchase(String product, @Parameter(required = false) Long count) {}
@@ -435,8 +440,8 @@ These fail startup, naming the method (`TrainingCommands.train (@OnCommand /trai
 - two methods of one command with the same number of `@Parameter`s, or a method with two `@Parameter`s of one name;
 - methods of one command that differ in `hidden` or `ephemeral`, or give two descriptions (give it on one method,
   or the same on each);
-- a command in the menu without a description, since Telegram refuses the whole menu for it: give one, or
-  `hidden = true`;
+- a command in the menu without a description, or with one over 256 characters, as for a `@BotCommand`: give one,
+  shorten it, or `hidden = true`;
 - a method that is also a `@CommandMethod`, a `@CommandFallback` or an `@OnCallback`, or takes a `@CallbackAction`
   record.
 
@@ -761,7 +766,7 @@ Attach a guard to a command directly:
 
 ```java
 @Guarded(AdminGuard.class)
-@BotCommand("admin")
+@BotCommand(value = "admin", description = "Administration")
 public class AdminCommand { /* ... */ }
 ```
 
@@ -774,7 +779,7 @@ or name it once as a meta-annotation:
 public @interface AdminOnly { }
 
 @AdminOnly
-@BotCommand("admin")
+@BotCommand(value = "admin", description = "Administration")
 public class AdminCommand { /* ... */ }
 ```
 
