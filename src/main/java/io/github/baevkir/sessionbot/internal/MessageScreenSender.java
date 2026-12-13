@@ -10,8 +10,10 @@ import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.screen.ScreenSender;
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ForceReplyKeyboard;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -157,7 +159,7 @@ public class MessageScreenSender implements ScreenSender {
     /** The screen as a new message; an album as each of its messages. */
     Flux<Shown> sentScreen(String chatId, ScreenRenderer.Rendered rendered) {
         return Flux.defer(() -> rendered.isAlbum()
-            ? album(chatId, rendered).flatMapIterable(messages -> messages).map(MessageScreenSender::shownAsSent)
+            ? album(chatId, rendered).flatMapIterable(messages -> messages).map(message -> Shown.sent(message, false))
             : sent(ScreenMethods.send(rendered, chatId)));
     }
 
@@ -236,7 +238,7 @@ public class MessageScreenSender implements ScreenSender {
                 return replacedPrivately(card, context, rendered);
             }
             return quietSender().edit(edit.get())
-                .thenReturn(new Shown(card, null))
+                .thenReturn(Shown.edited(card))
                 .onErrorResume(TelegramCallException.class, failure -> {
                     if (!(failure instanceof MessageUnavailableException refused) || !rendered.sendable()) {
                         return unrecovered(failure);
@@ -253,7 +255,9 @@ public class MessageScreenSender implements ScreenSender {
     private Mono<Shown> replacedPrivately(MessageRef card, CommandContext context, ScreenRenderer.Rendered rendered) {
         log.debug("Card {} cannot show the screen, sending it anew to its member only", card);
         var sent = sentPrivately(context, rendered);
-        return card instanceof MessageRef.Ephemeral ? sent.flatMap(shown -> removed(card).thenReturn(shown)) : sent;
+        return card instanceof MessageRef.Ephemeral
+            ? sent.flatMap(shown -> removed(card).thenReturn(shown.withCardRemoved()))
+            : sent;
     }
 
     /**
@@ -278,7 +282,7 @@ public class MessageScreenSender implements ScreenSender {
     private Flux<Shown> albumPrivately(CommandContext context, ScreenRenderer.Rendered rendered) {
         if (inPrivateChat(context)) {
             return album(context.getChatId(), rendered).flatMapIterable(messages -> messages)
-                .map(MessageScreenSender::shownAsSent);
+                .map(message -> Shown.sent(message, false));
         }
         return dropped(context, rendered).flux();
     }
@@ -343,7 +347,7 @@ public class MessageScreenSender implements ScreenSender {
                 return replaced(card, rendered, null);
             }
             return quietSender().edit(edit.get())
-                .thenReturn(new Shown(card, null))
+                .thenReturn(Shown.edited(card))
                 .onErrorResume(TelegramCallException.class, failure -> {
                     if (!(failure instanceof MessageUnavailableException refused) || !rendered.sendable()) {
                         return unrecovered(failure);
@@ -374,7 +378,8 @@ public class MessageScreenSender implements ScreenSender {
                 + inline.inlineMessageId() + " cannot show " + ScreenRenderer.aKindOf(rendered.body()) + " screen"));
         }
         log.debug("Card {} cannot show the screen, replacing it", card);
-        return sent(ScreenMethods.sendInPlaceOf(rendered, card)).flatMap(shown -> removed(card).thenReturn(shown));
+        return sent(ScreenMethods.sendInPlaceOf(rendered, card))
+            .flatMap(shown -> removed(card).thenReturn(shown.withCardRemoved()));
     }
 
     /**
@@ -432,22 +437,25 @@ public class MessageScreenSender implements ScreenSender {
         return messages.isEmpty() ? null : messages.getFirst();
     }
 
-    private static Shown shownAsSent(Message message) {
-        return new Shown(MessageRef.of(message), message);
-    }
-
     private Mono<Shown> sent(PartialBotApiMethod<Message> send) {
         return Mono.defer(() -> {
             sends.accept(send);
-            return messageSender.send(send).map(MessageScreenSender::shownAsSent);
+            var forcedReply = forcesReply(send);
+            return messageSender.send(send).map(message -> Shown.sent(message, forcedReply));
         });
     }
 
     private Mono<Shown> sentQuietly(PartialBotApiMethod<Message> send) {
         return Mono.defer(() -> {
             sends.accept(send);
-            return quietSender().send(send).map(MessageScreenSender::shownAsSent);
+            var forcedReply = forcesReply(send);
+            return quietSender().send(send).map(message -> Shown.sent(message, forcedReply));
         });
+    }
+
+    /** Whether the send opens its member's reply field, which makes a message no one can edit. */
+    private static boolean forcesReply(PartialBotApiMethod<Message> send) {
+        return send instanceof SendMessage message && message.getReplyMarkup() instanceof ForceReplyKeyboard;
     }
 
     /** The sender for a call whose refusal this class may recover from, so it logs the refusal itself. */
@@ -461,7 +469,24 @@ public class MessageScreenSender implements ScreenSender {
         return Mono.error(failure);
     }
 
-    /** Where a screen ended up; {@code sent} is the message sent, {@code null} after an edit. */
-    record Shown(MessageRef ref, Message sent) {
+    /**
+     * Where a screen ended up; {@code sent} is the message sent, {@code null} after an edit. {@code forcedReply} marks
+     * a message sent with a {@code ForceReply}, which Telegram never lets the bot edit, and {@code cardRemoved} a
+     * message sent in place of the card it then removed.
+     */
+    record Shown(MessageRef ref, Message sent, boolean forcedReply, boolean cardRemoved) {
+
+        static Shown edited(MessageRef ref) {
+            return new Shown(ref, null, false, false);
+        }
+
+        /** A message sent; its ref is {@code null} when Telegram's data makes none. */
+        static Shown sent(Message message, boolean forcedReply) {
+            return new Shown(ConversationState.refOf(message), message, forcedReply, false);
+        }
+
+        Shown withCardRemoved() {
+            return new Shown(ref, sent, forcedReply, true);
+        }
     }
 }

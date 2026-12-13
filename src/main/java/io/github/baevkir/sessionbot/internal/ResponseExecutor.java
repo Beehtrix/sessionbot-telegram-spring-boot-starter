@@ -47,8 +47,9 @@ public class ResponseExecutor {
 
     /**
      * Carries out a response as a prompt of {@code conversation}: its text sends are shaped as the conversation's
-     * prompts, and each message a step shows is recorded as a prompt before the next step runs. A message sent anew is
-     * deleted at the end, but one a card step sends, which becomes the conversation's card; an edited one is kept.
+     * prompts, and each message a step shows is recorded as a prompt before the next step runs. A message it sends is
+     * deleted at the end, but the one that becomes the conversation's card; a message it edits is kept, unless the
+     * conversation sent it.
      */
     public Flux<PartialBotApiMethod<?>> prompt(Response response, ConversationState conversation) {
         return carryOut(response, conversation, screens.forPrompt(conversation),
@@ -129,15 +130,32 @@ public class ResponseExecutor {
         };
     }
 
-    /** Records what a prompt's step showed: a card step's new message moves the card, an edit is kept. */
+    /** Records what a prompt's step showed: an edit is kept, a card step's new message may move the card. */
     private static void record(Response.Step step, MessageScreenSender.Shown shown, ConversationState conversation) {
         if (shown.sent() == null) {
             conversation.addKeptPrompt(shown.ref());
-        } else if (step instanceof Response.OnCard || step instanceof Response.OnCardEphemeral) {
-            conversation.moveCard(shown.sent());
+        } else if (movesCard(step, shown, conversation)) {
+            conversation.moveCard(shown.sent(), shown.cardRemoved());
         } else {
             conversation.addQuestionMessage(shown.sent());
         }
+    }
+
+    /**
+     * Whether a card step's new message becomes the card: not one sent with a {@code ForceReply}, which no edit can
+     * change, nor one member's copy of a public conversation's card.
+     */
+    private static boolean movesCard(Response.Step step, MessageScreenSender.Shown shown,
+                                     ConversationState conversation) {
+        if (shown.forcedReply()) {
+            return false;
+        }
+        return switch (step) {
+            case Response.OnCard ignored -> true;
+            case Response.OnCardEphemeral ignored -> conversation.isEphemeral() || conversation.getCardRef().isEmpty()
+                || !(shown.ref() instanceof MessageRef.Ephemeral);
+            default -> false;
+        };
     }
 
     /** A screen a send step can send: a caption or keyboard change is no message, so the response fails now. */

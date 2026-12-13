@@ -444,7 +444,7 @@ class ConversationStateTest {
             var conversation = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/task"));
             assertThat(conversation.getCardRef()).contains(MessageRef.chat(CHAT, 100));
 
-            conversation.asking(new AskedParameter("due", 0)).moveCard(Fixtures.message(CHAT_ID, 500, "Due?"));
+            conversation.asking(new AskedParameter("due", 0)).moveCard(Fixtures.message(CHAT_ID, 500, "Due?"), false);
 
             assertThat(conversation.getCardRef()).contains(MessageRef.chat(CHAT, 500));
             assertThat(conversation.getCardMessage()).map(MaybeInaccessibleMessage::getMessageId).contains(500);
@@ -461,7 +461,7 @@ class ConversationStateTest {
         @Test
         void aRefreshKeepsTheCardAndTheKeptPrompts() {
             var conversation = ConversationState.forCommand(Fixtures.commandWrapper("/task"));
-            conversation.asking(new AskedParameter("due", 0)).moveCard(Fixtures.message(CHAT_ID, 500, "Due?"));
+            conversation.asking(new AskedParameter("due", 0)).moveCard(Fixtures.message(CHAT_ID, 500, "Due?"), false);
             conversation.addKeptPrompt(MessageRef.chat(CHAT, 300));
 
             var refreshed = conversation.refresh(Fixtures.answerWrapper(2, 500, "#refreshContext"));

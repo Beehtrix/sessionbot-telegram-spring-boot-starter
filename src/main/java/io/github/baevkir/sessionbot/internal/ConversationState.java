@@ -36,7 +36,7 @@ public final class ConversationState implements CommandContext {
     private final List<Message> questionMessages = new ArrayList<>();
     /** The prompts by the order they were first recorded, an edit in place adding none. */
     private final List<Prompt> prompts = new ArrayList<>();
-    /** The prompts a screen prompt showed by editing a message the conversation did not send: never deleted. */
+    /** The prompts a screen prompt edited, but those the conversation sent, and its moved card: never deleted. */
     private final Set<MessageRef> kept = new LinkedHashSet<>();
     /** The message a screen prompt sent in place of the card; {@code null} while the card is the opening one. */
     private Message card;
@@ -302,9 +302,18 @@ public final class ConversationState implements CommandContext {
         return recordPrompt(ref);
     }
 
-    /** Makes a message a screen prompt sent in place of the card the conversation's card, a kept prompt. */
-    public ConversationState moveCard(Message message) {
+    /**
+     * Makes {@code message}, sent by a screen prompt's card step, the conversation's card, kept at the end. A card an
+     * earlier prompt sent is deleted at the end instead, unless the step removed it already.
+     */
+    public ConversationState moveCard(Message message, boolean previousRemoved) {
         Objects.requireNonNull(message, "Message is null");
+        if (card != null) {
+            kept.remove(refOf(card));
+            if (!previousRemoved) {
+                questionMessages.add(card);
+            }
+        }
         card = message;
         var ref = refOf(message);
         if (ref != null) {
@@ -431,9 +440,13 @@ public final class ConversationState implements CommandContext {
         }
     }
 
-    private static MessageRef refOf(Message question) {
+    /** The message's ref; {@code null} when Telegram's data makes none, as for a message without a chat. */
+    static MessageRef refOf(Message message) {
+        if (message.getChat() == null) {
+            return null;
+        }
         try {
-            return MessageRef.of(question);
+            return MessageRef.of(message);
         } catch (IllegalArgumentException unknown) {
             return null;
         }

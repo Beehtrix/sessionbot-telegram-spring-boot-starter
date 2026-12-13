@@ -5,6 +5,7 @@ import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import io.github.baevkir.sessionbot.screen.Button;
 import io.github.baevkir.sessionbot.screen.Media;
 import io.github.baevkir.sessionbot.screen.Response;
 import io.github.baevkir.sessionbot.screen.Screen;
@@ -49,6 +50,7 @@ import static org.mockito.Mockito.when;
 class ResponseExecutorTest {
 
     private static final String CHAT = String.valueOf(CHAT_ID);
+    private static final String GROUP = String.valueOf(Fixtures.GROUP_ID);
 
     private final Screen screen = Screen.of(Text.of("Card"));
     private MessageSender sender;
@@ -434,7 +436,7 @@ class ResponseExecutorTest {
         @Test
         void theCommandsOwnResultShowsOnTheMovedCard() {
             var conversation = asking(ConversationState.forCommand(Fixtures.commandWrapper("/task")));
-            conversation.moveCard(Fixtures.message(CHAT_ID, 500, "Due?"));
+            conversation.moveCard(Fixtures.message(CHAT_ID, 500, "Due?"), false);
 
             executor.execute(Response.onCard(Screen.of(Text.of("Done"))), conversation).blockLast();
 
@@ -446,7 +448,7 @@ class ResponseExecutorTest {
         @Test
         void deleteCardDeletesTheMovedCard() {
             var conversation = asking(tap());
-            conversation.moveCard(Fixtures.message(CHAT_ID, 500, "Due?"));
+            conversation.moveCard(Fixtures.message(CHAT_ID, 500, "Due?"), false);
 
             executor.execute(Response.deleteCard(), conversation).blockLast();
 
@@ -507,6 +509,74 @@ class ResponseExecutorTest {
             assertThat(send.getReplyMarkup()).isNull();
             assertThat(send.getReplyParameters()).isNull();
             assertThat(conversation.getQuestionMessages()).isEmpty();
+        }
+
+        @Test
+        void aMembersPrivateCopyOfThePublicCardIsAPromptNotTheCard() {
+            var conversation = asking(ConversationState.forCommand(
+                Fixtures.wrap(Fixtures.groupTapUpdate(1, 100, Fixtures.alice(), "/task"))));
+            var copy = Fixtures.groupEphemeralMessage(700, Fixtures.bot(), Fixtures.alice(), "Due?");
+            when(sender.send(any())).thenReturn(Mono.just(copy));
+
+            executor.prompt(Response.onCardEphemeral(Screen.of(Text.of("Due?"))), conversation).blockLast();
+
+            assertThat(conversation.getCardRef()).contains(MessageRef.chat(GROUP, 100));
+            assertThat(conversation.getQuestionMessages()).containsExactly(copy);
+            assertThat(conversation.isKept(MessageRef.of(copy))).isFalse();
+        }
+
+        @Test
+        void aCardPromptThatOpensTheReplyFieldIsNotTheCard() {
+            var conversation = asking(inGroup());
+            when(sender.send(any())).thenReturn(Mono.just(Fixtures.groupMessage(500, Fixtures.bot(), "Due?")));
+
+            executor.prompt(Response.onCard(Screen.of(Text.of("Due?"))), conversation).blockLast();
+
+            assertThat(sent().getReplyMarkup()).isInstanceOf(ForceReplyKeyboard.class);
+            assertThat(conversation.getCardRef()).isEmpty();
+            assertThat(conversation.getQuestionMessages()).extracting(Message::getMessageId).containsExactly(500);
+            assertThat(conversation.asked(MessageRef.chat(GROUP, 500))).isTrue();
+        }
+
+        @Test
+        void aCardMovedAgainLeavesThePreviousOneToBeDeleted() {
+            var conversation = asking(ConversationState.forCommand(
+                Fixtures.wrap(Fixtures.groupEphemeralCommandUpdate(1, 10, Fixtures.alice(), "/task"))));
+            var first = Fixtures.groupEphemeralMessage(701, Fixtures.bot(), Fixtures.alice(), "Due?");
+            conversation.moveCard(first, false);
+            var second = Fixtures.groupEphemeralMessage(702, Fixtures.bot(), Fixtures.alice(), "Due?");
+            when(sender.send(any())).thenReturn(Mono.just(second));
+
+            var calendar = Screen.of(Text.of("Due?")).row(Button.data("Today", "today"));
+            executor.prompt(Response.onCardEphemeral(calendar), conversation).blockLast();
+
+            assertThat(conversation.getCardRef()).contains(MessageRef.of(second));
+            assertThat(conversation.isKept(MessageRef.of(first))).isFalse();
+            assertThat(conversation.getQuestionMessages()).containsExactly(first);
+        }
+
+        @Test
+        void aMovedCardTheNextPromptReplacesIsNotDeletedAgain() {
+            var conversation = asking(ConversationState.forCommand(Fixtures.commandWrapper("/task")));
+            conversation.moveCard(Fixtures.message(CHAT_ID, 500, "Due?"), false);
+            when(sender.send(any())).thenReturn(Mono.just(Fixtures.message(CHAT_ID, 501, "")));
+
+            executor.prompt(Response.onCard(Screen.contact("+100", "Ann")), conversation).blockLast();
+
+            verify(sender).delete(CHAT, 500);
+            assertThat(conversation.getCardRef()).contains(MessageRef.chat(CHAT, 501));
+            assertThat(conversation.getQuestionMessages()).isEmpty();
+        }
+
+        @Test
+        void aBareSentMessageDoesNotFailTheStep() {
+            var conversation = asking(ConversationState.forCommand(Fixtures.commandWrapper("/task")));
+            var bare = Message.builder().messageId(200).build();
+            when(sender.send(any())).thenReturn(Mono.just(bare));
+
+            executor.prompt(Response.send(Screen.of(Text.of("Due?"))), conversation).blockLast();
+
+            assertThat(conversation.getQuestionMessages()).containsExactly(bare);
         }
 
         private static ConversationState asking(ConversationState conversation) {

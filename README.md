@@ -354,13 +354,16 @@ the same card again.
   and every step is allowed. A rejected answer is asked again through the same renderer, the hint in the request's
   text.
 - Every message a step shows is a prompt of the parameter: a tap on it or a reply to it answers it. A message the
-  response sends is deleted when the conversation ends, as any prompt is; a message it edits, the card above all,
-  stays in the chat.
+  response sends is deleted when the conversation ends, as any prompt is. A message it edits, the card above all,
+  stays in the chat, unless the conversation sent it as a prompt, as a calendar paged in place.
 - The conversation's card is the message it was opened from by a tap. When a prompt's `onCard` has to send a message
   instead (the command was typed, or the card is gone or cannot show the screen), that message becomes the card: the
   later prompts, the command's own `Response.onCard` and `deleteCard`, and `ScreenSender.onCard` with the
   conversation's context show on it, and it stays in the chat. `CommandContext.getOpeningCallbackMessage()` is still
-  the message the conversation was opened from.
+  the message the conversation was opened from. Two new messages never become the card and are deleted at the end:
+  a text prompt without buttons sent with a `ForceReply` (below), which Telegram lets no one edit, and the member's
+  private copy that `onCardEphemeral` shows in a public conversation that has a card, so the shared card stays the
+  card.
 - In a group, a text prompt sent as a new message gets a `ForceReply` when it has no buttons and replies to the
   member's latest message, as any prompt does; in a private conversation it goes to the member only.
 - `@Rendering(type = ...)` names a `ParameterRenderer` or a `ScreenParameterRenderer`; another type fails startup.

@@ -73,8 +73,8 @@ of either interface, `@Rendering(type = ...)` a class of either interface. `Rend
 `Class<? extends ParameterRenderer>` to `Class<?>` (source-compatible for every `type = X.class` written today). A
 `type` that implements neither interface fails startup, naming the command and the method, in the checks that run when
 a `CommandsDispatcher` is built, offline too. The bean itself is still looked up when the prompt is rendered, as
-today. A renderer that implements both interfaces is used as a `ScreenParameterRenderer`, so an app can migrate one
-class at a time *(builder-check call)*. The default renderer (`defaultParameterRenderer`, `CompositeParameterRenderer`)
+today. No class can implement both interfaces, since both declare `render(ParameterRequest)` with incompatible
+return types, so an app migrates a renderer by replacing it. The default renderer (`defaultParameterRenderer`, `CompositeParameterRenderer`)
 and every built-in renderer stay `ParameterRenderer`s: the "options … not supported" prompt and the built-ins look the
 default up as one, so an app's `defaultParameterRenderer` bean that is not a `ParameterRenderer` fails startup when the
 bot's beans are resolved; a parameter that wants a screen names its renderer *(builder-check call)*.

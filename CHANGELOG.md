@@ -11,15 +11,15 @@
   new one, keeping the answers whose names it shares.
 - Parameter renderers that return a screen (#140). A `ScreenParameterRenderer` returns a `Response`, run as a
   command's is; every message it shows is the parameter's prompt. A message it sends is deleted when the
-  conversation ends, a message it edits stays, so a prompt can turn the card the conversation was opened from into
-  the question and the command show its result on the same card. When the prompt's `onCard` has to send a message
-  instead, as after a typed command, that message becomes the conversation's card.
+  conversation ends, a message it edits stays unless the conversation sent it, so a prompt can turn the card the
+  conversation was opened from into the question and the command show its result on the same card. When the
+  prompt's `onCard` has to send a message instead, as after a typed command, that message becomes the conversation's
+  card.
 
 ### Changed
 
 - `@Rendering(type)` accepts any class: a `ParameterRenderer` or a `ScreenParameterRenderer`; another type fails
   startup. An app's `defaultParameterRenderer` bean must be a `ParameterRenderer`, and fails startup otherwise.
-
 - A tap on an older prompt changes that prompt's answer. It was taken as the answer to the current question, which
   was a bug.
 - A rejected answer no longer drops the answers after it: it is asked again on its own.
