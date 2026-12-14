@@ -4,6 +4,7 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
+import java.time.ZoneId;
 import java.util.List;
 
 @Data
@@ -18,6 +19,10 @@ public class SessionBotProperties {
     private String botUsername;
     /** Bot-wide language tag for built-in labels (e.g. en, uk, ru). */
     private String language = "en";
+    /** The zone the date and time prompts read today and now in. */
+    private ZoneId timeZone = ZoneId.systemDefault();
+    /** Whether the date and time prompts offer their quick answers; a parameter's own options show either way. */
+    private boolean quickAnswers = true;
     /** Idle period after which an inactive chat's update stream is released. */
     private Duration chatIdleTtl = Duration.ofMinutes(30);
     /** Maximum number of chats processed concurrently (per-chat fan-out concurrency). */

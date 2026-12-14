@@ -11,6 +11,7 @@ import io.github.baevkir.sessionbot.internal.ExecutorMessageSender;
 import io.github.baevkir.sessionbot.internal.CommandsFactory;
 import io.github.baevkir.sessionbot.internal.HelpCommand;
 import io.github.baevkir.sessionbot.render.ParameterRenderer;
+import io.github.baevkir.sessionbot.render.ParameterRequest;
 import io.github.baevkir.sessionbot.error.BotAuthErrorHandler;
 import io.github.baevkir.sessionbot.error.BotCommandErrorHandler;
 import io.github.baevkir.sessionbot.internal.ErrorHandlerFactory;
@@ -36,6 +37,7 @@ import java.util.function.Function;
 import org.telegram.telegrambots.meta.api.methods.updates.GetUpdates;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import io.github.baevkir.sessionbot.handler.UpdateHandler;
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.annotation.BotCommand;
@@ -52,6 +54,8 @@ import io.github.baevkir.sessionbot.handler.TextRouter;
 import io.github.baevkir.sessionbot.internal.TelegramUpdateHandler;
 
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -320,6 +324,43 @@ class SessionBotAutoConfigurationTest {
         activeRunner.withPropertyValues("sessionbot.telegram.callback-answer-timeout=5s")
                 .run(context -> assertThat(context.getBean(SessionBotProperties.class).getCallbackAnswerTimeout())
                         .isEqualTo(Duration.ofSeconds(5)));
+    }
+
+    @Test
+    void timeZoneAndQuickAnswersBind() {
+        activeRunner.run(context -> {
+            var properties = context.getBean(SessionBotProperties.class);
+            assertThat(properties.getTimeZone()).isEqualTo(ZoneId.systemDefault());
+            assertThat(properties.isQuickAnswers()).isTrue();
+        });
+        activeRunner.withPropertyValues("sessionbot.telegram.time-zone=Europe/Kyiv", "sessionbot.telegram.quick-answers=false")
+                .run(context -> {
+                    var properties = context.getBean(SessionBotProperties.class);
+                    assertThat(properties.getTimeZone()).isEqualTo(ZoneId.of("Europe/Kyiv"));
+                    assertThat(properties.isQuickAnswers()).isFalse();
+                });
+    }
+
+    @Test
+    void anUnknownTimeZoneFailsStartup() {
+        activeRunner.withPropertyValues("sessionbot.telegram.time-zone=Mars/Base").run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure()).hasStackTraceContaining("sessionbot.telegram.time-zone");
+        });
+    }
+
+    @Test
+    void theQuickAnswersSwitchReachesTheDateRenderer() {
+        activeRunner.withPropertyValues("sessionbot.telegram.quick-answers=false").run(context -> {
+            var request = ParameterRequest.builder().context(Fixtures.contextFor("/order"))
+                    .index(0).text("Date").parameterType(LocalDate.class).required(true).build();
+
+            var prompt = (SendMessage) Mono.from(context.getBean("dateParameterRenderer", ParameterRenderer.class)
+                    .render(request)).block();
+
+            var rows = ((InlineKeyboardMarkup) prompt.getReplyMarkup()).getKeyboard();
+            assertThat(rows.getFirst().getFirst().getText()).matches("\\p{L}+ \\d{4}");
+        });
     }
 
     @Test

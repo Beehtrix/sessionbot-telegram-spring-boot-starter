@@ -282,8 +282,8 @@ public class SessionBotAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(name = "dateParameterRenderer")
-    public ParameterRenderer dateParameterRenderer(BotLabels botLabels) {
-        return new DateParameterRenderer(botLabels);
+    public ParameterRenderer dateParameterRenderer(BotLabels botLabels, SessionBotProperties properties) {
+        return new DateParameterRenderer(botLabels, Clock.system(properties.getTimeZone()), properties.isQuickAnswers());
     }
 
     @Bean

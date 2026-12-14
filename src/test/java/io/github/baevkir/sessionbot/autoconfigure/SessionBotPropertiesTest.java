@@ -27,6 +27,8 @@ class SessionBotPropertiesTest {
             "\"sessionbot.telegram.chat-idle-ttl\"",
             "\"sessionbot.telegram.max-concurrent-chats\"",
             "\"sessionbot.telegram.permit-commands\"",
-            "\"sessionbot.telegram.file-timeout\"");
+            "\"sessionbot.telegram.file-timeout\"",
+            "\"sessionbot.telegram.time-zone\"",
+            "\"sessionbot.telegram.quick-answers\"");
     }
 }

@@ -13,46 +13,58 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import reactor.core.publisher.Mono;
 
+import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.*;
 
 import static java.time.format.DateTimeFormatter.ISO_DATE;
+import static org.springframework.util.CollectionUtils.isEmpty;
 
 public class DateParameterRenderer implements ParameterRenderer {
-    private final BotLabels labels;
-
-    public DateParameterRenderer(BotLabels labels) {
-        this.labels = labels;
-    }
-
     private static final String DATE_PROPERTY = "date-renderer-date";
     private static final String CONTINUE_CHOOSE = "date-renderer-continue";
+
+    private final BotLabels labels;
+    private final Clock clock;
+    private final boolean quickAnswers;
+
+    public DateParameterRenderer(BotLabels labels) {
+        this(labels, Clock.systemDefaultZone(), true);
+    }
+
+    /** A calendar whose today is the clock's; with {@code quickAnswers} it starts with today and the next two days. */
+    public DateParameterRenderer(BotLabels labels, Clock clock, boolean quickAnswers) {
+        this.labels = labels;
+        this.clock = clock;
+        this.quickAnswers = quickAnswers;
+    }
 
     @Override
     public Publisher<? extends PartialBotApiMethod<?>> render(ParameterRequest parameterRequest) {
         return Mono.fromSupplier(() -> {
+            var today = LocalDate.now(clock);
             var date = Optional.ofNullable(parameterRequest.getContext().getDynamicParams().getParam(DATE_PROPERTY))
                 .map(LocalDate::parse)
-                .orElseGet(LocalDate::now)
+                .orElse(today)
                 .withDayOfMonth(1);
 
             var calendar = parameterRequest.getContext().getCurrentUpdate().flatMap(TappedMessages::refOf);
             if (parameterRequest.getContext().getDynamicParams().hasParam(CONTINUE_CHOOSE) && calendar.isPresent()) {
-                return calendar.get().editKeyboard(buildKeyBoard(parameterRequest, date));
+                return calendar.get().editKeyboard(buildKeyBoard(parameterRequest, date, today));
             }
             return SendMessage
                 .builder()
                 .chatId(parameterRequest.getContext().getChatId())
-                .text(labels.dateFormatHint(parameterRequest.getContext(), parameterRequest.getText(), LocalDate.now().format(ISO_DATE)))
+                .text(labels.dateFormatHint(parameterRequest.getContext(), parameterRequest.getText(), today.format(ISO_DATE)))
                 .parseMode(ParseMode.HTML)
-                .replyMarkup(buildKeyBoard(parameterRequest, date))
+                .replyMarkup(buildKeyBoard(parameterRequest, date, today))
                 .build();
         });
     }
 
-    private InlineKeyboardMarkup buildKeyBoard(ParameterRequest parameterRequest, LocalDate date) {
-        List<InlineKeyboardRow> rowsInline = new ArrayList<>();
+    private InlineKeyboardMarkup buildKeyBoard(ParameterRequest parameterRequest, LocalDate date, LocalDate today) {
+        List<InlineKeyboardRow> rowsInline = new ArrayList<>(answerRows(parameterRequest, today));
 
         rowsInline.add(new InlineKeyboardRow(
             InlineKeyboardButton.builder()
@@ -114,7 +126,7 @@ public class DateParameterRenderer implements ParameterRenderer {
                     continue;
                 }
                 var dayOfMonth = currentDate.getDayOfMonth();
-                var isCurrentDate = currentDate.isEqual(LocalDate.now());
+                var isCurrentDate = currentDate.isEqual(today);
                 weekRow.add(
                     InlineKeyboardButton.builder()
                         .text((isCurrentDate ? "<" : "") + dayOfMonth + (isCurrentDate ? ">" : ""))
@@ -158,6 +170,28 @@ public class DateParameterRenderer implements ParameterRenderer {
         }
         return InlineKeyboardMarkup.builder()
             .keyboard(rowsInline)
+            .build();
+    }
+
+    /** The parameter's options, else the quick row, above the calendar. */
+    private List<InlineKeyboardRow> answerRows(ParameterRequest parameterRequest, LocalDate today) {
+        var context = parameterRequest.getContext();
+        if (!isEmpty(parameterRequest.getOptions())) {
+            return OptionRows.of(parameterRequest.getOptions(), labels, context);
+        }
+        if (!quickAnswers) {
+            return List.of();
+        }
+        return List.of(new InlineKeyboardRow(
+            dayButton(labels.today(context), today),
+            dayButton(labels.tomorrow(context), today.plusDays(1)),
+            dayButton(labels.dayAfterTomorrow(context), today.plusDays(2))));
+    }
+
+    private static InlineKeyboardButton dayButton(String text, LocalDate day) {
+        return InlineKeyboardButton.builder()
+            .text(text)
+            .callbackData(CommandBuilder.create().addAnswer(day.format(ISO_DATE)).build())
             .build();
     }
 }
