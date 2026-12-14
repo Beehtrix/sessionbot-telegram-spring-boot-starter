@@ -55,6 +55,7 @@ import io.github.baevkir.sessionbot.internal.TelegramUpdateHandler;
 
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -360,6 +361,20 @@ class SessionBotAutoConfigurationTest {
 
             var rows = ((InlineKeyboardMarkup) prompt.getReplyMarkup()).getKeyboard();
             assertThat(rows.getFirst().getFirst().getText()).matches("\\p{L}+ \\d{4}");
+        });
+    }
+
+    @Test
+    void theQuickAnswersSwitchReachesTheTimeRenderer() {
+        activeRunner.withPropertyValues("sessionbot.telegram.quick-answers=false").run(context -> {
+            var request = ParameterRequest.builder().context(Fixtures.contextFor("/order"))
+                    .index(0).text("Time").parameterType(LocalTime.class).required(true).build();
+
+            var prompt = (SendMessage) Mono.from(context.getBean("timeParameterRenderer", ParameterRenderer.class)
+                    .render(request)).block();
+
+            var rows = ((InlineKeyboardMarkup) prompt.getReplyMarkup()).getKeyboard();
+            assertThat(rows.getFirst().getFirst().getText()).isEqualTo("00");
         });
     }
 

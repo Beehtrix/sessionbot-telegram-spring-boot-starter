@@ -1,26 +1,41 @@
 package io.github.baevkir.sessionbot.render;
 
+import io.github.baevkir.sessionbot.CommandBuilder;
+import io.github.baevkir.sessionbot.i18n.BotLabels;
 import io.github.baevkir.sessionbot.internal.ConversationState;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.CommandContext;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TimeParameterRendererTest {
 
-    private final TimeParameterRenderer renderer = new TimeParameterRenderer(Fixtures.labels(Locale.forLanguageTag("uk")));
+    private static final Clock NOON_UTC = Clock.fixed(Instant.parse("2026-12-13T12:07:00Z"), ZoneOffset.UTC);
+    private static final BotLabels UKRAINIAN = Fixtures.labels(Locale.forLanguageTag("uk"));
+
+    /** The hour grid alone, as the tests of the grid see it. */
+    private final TimeParameterRenderer renderer = new TimeParameterRenderer(UKRAINIAN, NOON_UTC, false);
+    private final TimeParameterRenderer quickRenderer = new TimeParameterRenderer(UKRAINIAN, NOON_UTC, true);
 
     private static ConversationState commandContext() {
         return Fixtures.contextFor("/order");
@@ -31,12 +46,17 @@ class TimeParameterRendererTest {
     }
 
     private static ParameterRequest request(CommandContext context, boolean required) {
+        return request(context, required, null);
+    }
+
+    private static ParameterRequest request(CommandContext context, boolean required, List<ParameterOption> options) {
         return ParameterRequest.builder()
             .context(context)
             .index(0)
             .text("Час")
             .parameterType(LocalTime.class)
             .required(required)
+            .options(options)
             .build();
     }
 
@@ -138,5 +158,103 @@ class TimeParameterRendererTest {
                 assertThat(prompt.getText()).contains("Q&amp;A");
             })
             .verifyComplete();
+    }
+
+    @Test
+    void theQuickRowAnswersNowAndTheFixedHours() {
+        var rows = rows(quickRenderer, request(commandContext(), true));
+
+        assertThat(texts(rows.getFirst())).containsExactly("Зараз", "09:00", "12:00", "18:00");
+        assertThat(rows.getFirst()).extracting(InlineKeyboardButton::getCallbackData)
+            .containsExactly(answer("12:07"), answer("09:00"), answer("12:00"), answer("18:00"));
+        assertThat(rows.get(1).getFirst().getText()).isEqualTo("00");
+    }
+
+    @Test
+    void theZoneDecidesNow() {
+        var inKyiv = new TimeParameterRenderer(UKRAINIAN, NOON_UTC.withZone(ZoneId.of("Europe/Kyiv")), true);
+
+        var rows = rows(inKyiv, request(commandContext(), true));
+
+        assertThat(rows.getFirst().getFirst().getCallbackData()).isEqualTo(answer("14:07"));
+    }
+
+    @Test
+    void theMinuteStepHasNoQuickRow() {
+        var rows = rows(quickRenderer, request(tapped("#time-renderer-hour:19&time-renderer-continue"), true));
+
+        assertThat(allTexts(rows)).doesNotContain("Зараз");
+        assertThat(texts(rows.getFirst())).containsExactly("19:00", "19:15", "19:30", "19:45");
+    }
+
+    @Test
+    void aParametersOptionsReplaceTheQuickRow() {
+        var rows = rows(quickRenderer, request(commandContext(), true, List.of(new ParameterOption("08:30", "08:30"))));
+
+        assertThat(texts(rows.getFirst())).containsExactly("08:30");
+        assertThat(rows.getFirst().getFirst().getCallbackData()).isEqualTo(answer("08:30"));
+        assertThat(allTexts(rows)).doesNotContain("Зараз");
+    }
+
+    @Test
+    void anOptionLabelIsShownInTheViewersLanguage() {
+        var rows = rows(quickRenderer, request(commandContext(), true, List.of(new ParameterOption("12:07", "{time.now}"))));
+
+        assertThat(rows.getFirst().getFirst().getText()).isEqualTo("Зараз");
+    }
+
+    @Test
+    void withoutQuickAnswersTheHourGridComesFirst() {
+        var gridOnly = new TimeParameterRenderer(UKRAINIAN, NOON_UTC, false);
+
+        var rows = rows(gridOnly, request(commandContext(), true));
+
+        assertThat(rows.getFirst().getFirst().getText()).isEqualTo("00");
+    }
+
+    @Test
+    void aParametersOptionsShowWithoutQuickAnswers() {
+        var rows = rows(renderer, request(commandContext(), true, List.of(new ParameterOption("08:30", "08:30"))));
+
+        assertThat(texts(rows.getFirst())).containsExactly("08:30");
+        assertThat(rows.get(1).getFirst().getText()).isEqualTo("00");
+    }
+
+    @Test
+    void anOptionalTimeKeepsItsSkipRowLast() {
+        var rows = rows(quickRenderer, request(commandContext(), false));
+
+        assertThat(texts(rows.getFirst())).containsExactly("Зараз", "09:00", "12:00", "18:00");
+        assertThat(texts(rows.getLast())).containsExactly("Пропустити");
+    }
+
+    @Test
+    void theLabelsOnlyConstructorShowsQuickAnswers() {
+        var rows = rows(new TimeParameterRenderer(UKRAINIAN), request(commandContext(), true));
+
+        assertThat(rows.getFirst().getFirst().getText()).isEqualTo("Зараз");
+    }
+
+    /** The keyboard of a prompt, or of the edit that moves between its steps. */
+    private static List<InlineKeyboardRow> rows(ParameterRenderer renderer, ParameterRequest request) {
+        PartialBotApiMethod<?> method = Mono.from(renderer.render(request)).block();
+        ReplyKeyboard markup = switch (method) {
+            case SendMessage send -> send.getReplyMarkup();
+            case EditMessageReplyMarkup edit -> edit.getReplyMarkup();
+            default -> throw new AssertionError("not a clock: " + method);
+        };
+        return ((InlineKeyboardMarkup) markup).getKeyboard();
+    }
+
+    private static List<String> texts(InlineKeyboardRow row) {
+        return row.stream().map(InlineKeyboardButton::getText).toList();
+    }
+
+    private static List<String> allTexts(List<InlineKeyboardRow> rows) {
+        return rows.stream().flatMap(List::stream).map(InlineKeyboardButton::getText).toList();
+    }
+
+    private static String answer(String value) {
+        return CommandBuilder.create().addAnswer(value).build();
     }
 }
