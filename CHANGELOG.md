@@ -15,8 +15,17 @@
   conversation was opened from into the question and the command show its result on the same card. When the
   prompt's `onCard` has to send a message instead, as after a typed command, that message becomes the conversation's
   card.
+- Quick answers in the date and time prompts (#141): Today, Tomorrow and the day after tomorrow above the calendar,
+  Now, 09:00, 12:00 and 18:00 above the hour grid, in the viewer's language. `sessionbot.telegram.quick-answers=false`
+  turns them off. `sessionbot.telegram.time-zone` (default the JVM's zone) decides what today and now are, for the
+  calendar too. `DateParameterRenderer` and `TimeParameterRenderer` take a `Clock` and the switch in a new
+  constructor; the old one keeps the JVM's zone and the quick answers.
 
 ### Changed
+
+- Every date and time prompt shows the quick answers after an upgrade (#141); `sessionbot.telegram.quick-answers=false`
+  turns them off.
+- A date or time parameter's options show in its prompt, in place of the quick answers (#141). They were ignored.
 
 - A command in the menu (a `@BotCommand` not `hidden`) without a description, with a name other than 1 to 32
   lowercase Latin letters, digits or underscores, or with a description over 256 characters, fails startup, naming
