@@ -28,6 +28,10 @@ public class BotLabels {
     public String helpIntro(CommandContext ctx)        { return get("help.intro", ctx); }
     public String helpDescription(User user)           { return getForUser("help.description", user); }
     public String skip(CommandContext ctx)             { return get("button.skip", ctx); }
+    public String today(CommandContext ctx)            { return get("date.today", ctx); }
+    public String tomorrow(CommandContext ctx)         { return get("date.tomorrow", ctx); }
+    public String dayAfterTomorrow(CommandContext ctx) { return get("date.dayAfterTomorrow", ctx); }
+    public String now(CommandContext ctx)              { return get("time.now", ctx); }
     public String yes(CommandContext ctx)              { return get("button.yes", ctx); }
     public String no(CommandContext ctx)               { return get("button.no", ctx); }
     public String back(CommandContext ctx)             { return get("button.back", ctx); }

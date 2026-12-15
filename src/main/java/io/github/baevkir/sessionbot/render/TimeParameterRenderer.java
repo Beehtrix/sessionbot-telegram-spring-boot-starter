@@ -12,8 +12,12 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import reactor.core.publisher.Mono;
 
+import java.time.Clock;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+
+import static org.springframework.util.CollectionUtils.isEmpty;
 
 /**
  * Renders a {@code LocalTime} parameter as buttons: an hour grid first, then that hour's quarter hours.
@@ -26,11 +30,21 @@ public class TimeParameterRenderer implements ParameterRenderer {
     private static final String CONTINUE_CHOOSE = "time-renderer-continue";
     private static final int HOURS_PER_ROW = 6;
     private static final List<Integer> MINUTES = List.of(0, 15, 30, 45);
+    private static final List<String> QUICK_TIMES = List.of("09:00", "12:00", "18:00");
 
     private final BotLabels labels;
+    private final Clock clock;
+    private final boolean quickAnswers;
 
     public TimeParameterRenderer(BotLabels labels) {
+        this(labels, Clock.systemDefaultZone(), true);
+    }
+
+    /** A time picker whose now is the clock's; with {@code quickAnswers} its hour grid starts with now and three fixed times. */
+    public TimeParameterRenderer(BotLabels labels, Clock clock, boolean quickAnswers) {
         this.labels = labels;
+        this.clock = clock;
+        this.quickAnswers = quickAnswers;
     }
 
     @Override
@@ -41,9 +55,9 @@ public class TimeParameterRenderer implements ParameterRenderer {
             var keyboard = dynamicParams.hasParam(HOUR_PROPERTY)
                 ? minuteKeyboard(parameterRequest, Integer.parseInt(dynamicParams.getParam(HOUR_PROPERTY)))
                 : hourKeyboard(parameterRequest);
-            var clock = context.getCurrentUpdate().flatMap(TappedMessages::refOf);
-            if (dynamicParams.hasParam(CONTINUE_CHOOSE) && clock.isPresent()) {
-                return clock.get().editKeyboard(keyboard);
+            var tapped = context.getCurrentUpdate().flatMap(TappedMessages::refOf);
+            if (dynamicParams.hasParam(CONTINUE_CHOOSE) && tapped.isPresent()) {
+                return tapped.get().editKeyboard(keyboard);
             }
             return SendMessage.builder()
                 .chatId(context.getChatId())
@@ -55,7 +69,7 @@ public class TimeParameterRenderer implements ParameterRenderer {
     }
 
     private InlineKeyboardMarkup hourKeyboard(ParameterRequest parameterRequest) {
-        List<InlineKeyboardRow> rows = new ArrayList<>();
+        List<InlineKeyboardRow> rows = new ArrayList<>(answerRows(parameterRequest));
         var row = new InlineKeyboardRow();
         for (int hour = 0; hour < 24; hour++) {
             row.add(InlineKeyboardButton.builder()
@@ -72,6 +86,28 @@ public class TimeParameterRenderer implements ParameterRenderer {
         }
         addSkipRow(rows, parameterRequest);
         return InlineKeyboardMarkup.builder().keyboard(rows).build();
+    }
+
+    /** The parameter's options, else the quick row, above the hour grid. */
+    private List<InlineKeyboardRow> answerRows(ParameterRequest parameterRequest) {
+        var context = parameterRequest.getContext();
+        if (!isEmpty(parameterRequest.getOptions())) {
+            return OptionRows.of(parameterRequest.getOptions(), labels, context);
+        }
+        if (!quickAnswers) {
+            return List.of();
+        }
+        var now = LocalTime.now(clock);
+        var row = new InlineKeyboardRow(timeButton(labels.now(context), String.format("%02d:%02d", now.getHour(), now.getMinute())));
+        QUICK_TIMES.forEach(time -> row.add(timeButton(time, time)));
+        return List.of(row);
+    }
+
+    private static InlineKeyboardButton timeButton(String text, String time) {
+        return InlineKeyboardButton.builder()
+            .text(text)
+            .callbackData(CommandBuilder.create().addAnswer(time).build())
+            .build();
     }
 
     private InlineKeyboardMarkup minuteKeyboard(ParameterRequest parameterRequest, int hour) {
