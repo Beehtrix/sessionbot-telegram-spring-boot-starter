@@ -45,6 +45,7 @@ import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
 import org.telegram.telegrambots.meta.api.objects.message.InaccessibleMessage;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ForceReplyKeyboard;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
@@ -80,6 +81,8 @@ import static org.mockito.Mockito.when;
 class MessageScreenSenderTest {
 
     private static final String CHAT = String.valueOf(CHAT_ID);
+    private static final Duration TIMEOUT = Duration.ofSeconds(10);
+    private static final Duration JUST_BEFORE = TIMEOUT.minusMillis(1);
 
     private final Screen screen = Screen.of(Text.of("Card")).row(Button.data("Go", "/go"));
     private final ScreenRenderer renderer = new ScreenRenderer(Fixtures.labels(Locale.ENGLISH), type -> true);
@@ -98,6 +101,65 @@ class MessageScreenSenderTest {
     void setUp() {
         sender = mock(MessageSender.class);
         screens = new MessageScreenSender(sender, renderer);
+        when(sender.withTimeout(any())).thenCallRealMethod();
+        when(sender.quiet()).thenReturn(sender);
+    }
+
+    @Test
+    void aTimedSenderBoundsEachCall() {
+        sendsAnswer(send -> Mono.never());
+
+        StepVerifier.withVirtualTime(() -> screens.withTimeout(TIMEOUT).send(CHAT, screen, null))
+            .expectSubscription()
+            .expectNoEvent(JUST_BEFORE)
+            .thenAwait(Duration.ofMillis(1))
+            .expectErrorSatisfies(error -> assertThat(error).isExactlyInstanceOf(TelegramCallException.class))
+            .verify();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aTimedOutEditFailsWithoutSending(CapturedOutput output) {
+        editsAnswer(edit -> Mono.never());
+
+        StepVerifier.withVirtualTime(() -> screens.withTimeout(TIMEOUT).show(card, screen, null))
+            .expectSubscription()
+            .thenAwait(TIMEOUT)
+            .expectErrorSatisfies(error -> assertThat(error).isExactlyInstanceOf(TelegramCallException.class))
+            .verify();
+
+        verify(sender, never()).send(any());
+        assertThat(output.getAll().lines().filter(line -> line.contains("WARN")).count()).isEqualTo(1);
+    }
+
+    @Test
+    void anEditAndItsFallbackSendAreBoundedApart() {
+        var sent = Fixtures.message(CHAT_ID, 500, "Card");
+        editsAnswer(edit -> Mono.delay(JUST_BEFORE).then(Mono.error(gone())));
+        sendsAnswer(send -> Mono.delay(JUST_BEFORE).thenReturn(sent));
+
+        StepVerifier.withVirtualTime(() -> screens.withTimeout(TIMEOUT).onCard(ConversationState.forCommand(Fixtures.buttonCommandWrapper("/card")), screen))
+            .expectSubscription()
+            .thenAwait(JUST_BEFORE.multipliedBy(2))
+            .expectNext(sent)
+            .verifyComplete();
+    }
+
+    @Test
+    void aPromptSenderKeepsItsShapingWhenTimed() {
+        sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 500, "Q")));
+        var conversation = ConversationState.forCommand(Fixtures.wrap(
+            groupEphemeralCommandUpdate(1, 7001, alice(), "/order?buy")));
+
+        StepVerifier.create(screens.forPrompt(conversation).withTimeout(TIMEOUT)
+                .sentScreen(CHAT, renderer.render(Screen.of(Text.of("Product?")), null)))
+            .expectNextCount(1)
+            .verifyComplete();
+
+        var sentMethod = ArgumentCaptor.forClass(PartialBotApiMethod.class);
+        verify(sender).send(sentMethod.capture());
+        assertThat(sentMethod.getValue()).isInstanceOfSatisfying(SendMessage.class,
+            message -> assertThat(message.getReplyMarkup()).isInstanceOf(ForceReplyKeyboard.class));
     }
 
     @Test
