@@ -2,7 +2,6 @@ package io.github.baevkir.sessionbot.handler;
 
 import io.github.baevkir.sessionbot.CommandContext;
 import org.reactivestreams.Publisher;
-import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.objects.Contact;
 
 /**
@@ -14,5 +13,5 @@ public interface ContactHandler {
 
     boolean supports(Contact contact);
 
-    Publisher<? extends PartialBotApiMethod<?>> handle(CommandContext context, Contact contact);
+    Publisher<?> handle(CommandContext context, Contact contact);
 }

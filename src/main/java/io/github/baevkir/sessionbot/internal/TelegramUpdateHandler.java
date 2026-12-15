@@ -21,6 +21,8 @@ import io.github.baevkir.sessionbot.handler.BotMembership;
 import io.github.baevkir.sessionbot.handler.BotMembershipHandler;
 import io.github.baevkir.sessionbot.handler.UpdateHandler;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
+import io.github.baevkir.sessionbot.screen.Response;
+import io.github.baevkir.sessionbot.screen.Screen;
 import lombok.extern.slf4j.Slf4j;
 import org.reactivestreams.Publisher;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -96,6 +98,7 @@ public class TelegramUpdateHandler {
     private final BotLabels labels;
     private final Duration chatIdleTtl;
     private final Clock clock;
+    private final ResponseExecutor responses;
 
     public TelegramUpdateHandler(
         CommandsFactory commandsFactory,
@@ -267,6 +270,34 @@ public class TelegramUpdateHandler {
         Duration chatIdleTtl,
         Clock clock
     ) {
+        this(commandsFactory, authInterceptor, messageExecutor, documentHandlers, contactHandlers, textHandlers,
+            photoHandlers, permitCommands, guardDeniedHandler, botUsername, replyHandlers, textRouters, deletionTimers,
+            callbackAnswers, updateHandlers, membershipHandlers, labels, chatIdleTtl, clock, null);
+    }
+
+    /** {@code responses} carries out a {@link Screen} or a {@link Response} a bare handler returns; {@code null} refuses them. */
+    public TelegramUpdateHandler(
+        CommandsFactory commandsFactory,
+        AuthInterceptor authInterceptor,
+        MessageExecutor messageExecutor,
+        List<DocumentHandler> documentHandlers,
+        List<ContactHandler> contactHandlers,
+        List<TextHandler> textHandlers,
+        List<PhotoHandler> photoHandlers,
+        List<String> permitCommands,
+        GuardDeniedHandler guardDeniedHandler,
+        String botUsername,
+        List<ReplyHandler> replyHandlers,
+        List<TextRouter> textRouters,
+        DeletionTimers deletionTimers,
+        CallbackAnswers callbackAnswers,
+        List<UpdateHandler> updateHandlers,
+        List<BotMembershipHandler> membershipHandlers,
+        BotLabels labels,
+        Duration chatIdleTtl,
+        Clock clock,
+        ResponseExecutor responses
+    ) {
         this.commandsFactory = commandsFactory;
         this.authInterceptor = authInterceptor;
         this.messageExecutor = messageExecutor;
@@ -286,6 +317,7 @@ public class TelegramUpdateHandler {
         this.labels = labels;
         this.chatIdleTtl = Objects.requireNonNull(chatIdleTtl, "chatIdleTtl");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.responses = responses;
     }
 
     /** A failed dispatch ends the chat's stream with its error. */
@@ -715,7 +747,7 @@ public class TelegramUpdateHandler {
         Mono<Flux<PartialBotApiMethod<?>>> unclaimed = Mono.fromSupplier(() -> textHandlers.stream()
             .filter(handler -> handler.supports(text))
             .findFirst()
-            .map(handler -> executed(handler.handle(context, text), context))
+            .map(handler -> executed(resolved(handler.handle(context, text), context), context))
             .orElseGet(() -> textRouters.isEmpty() ? help(context) : route(context, text, continueIn)));
         return authorizedBare(context, "text",
             () -> claimFrom(0, context, text)
@@ -800,8 +832,9 @@ public class TelegramUpdateHandler {
     }
 
     private Flux<PartialBotApiMethod<?>> dispatchBare(ConversationState context, String description,
-                                                     Function<CommandContext, Publisher<? extends PartialBotApiMethod<?>>> handling) {
-        return authorizedBare(context, description, () -> executed(handling.apply(context), context));
+                                                     Function<CommandContext, Publisher<?>> handling) {
+        return authorizedBare(context, description,
+            () -> executed(resolved(handling.apply(context), context), context));
     }
 
     /** Runs {@code step} once the {@link AuthInterceptor} admits the sender; its errors become command errors. */
@@ -889,6 +922,20 @@ public class TelegramUpdateHandler {
 
     private Flux<PartialBotApiMethod<?>> help(ConversationState context) {
         return executed(commandsFactory.getHelpCommand().render(context), context);
+    }
+
+    /** A handler's result as the Telegram methods to execute: methods as they are, screens and responses carried out. */
+    private Flux<PartialBotApiMethod<?>> resolved(Publisher<?> result, CommandContext context) {
+        return Flux.from(InvocationResultResolver.of(result, response -> carriedOut(response, context)).resolve())
+            .map(method -> (PartialBotApiMethod<?>) method);
+    }
+
+    private Publisher<? extends PartialBotApiMethod<?>> carriedOut(Response response, CommandContext context) {
+        if (responses == null) {
+            return Flux.error(new IllegalStateException("A handler returned a Screen or a Response, but this "
+                + "TelegramUpdateHandler has no ResponseExecutor"));
+        }
+        return responses.execute(response, context);
     }
 
     private Flux<PartialBotApiMethod<?>> executed(Publisher<? extends PartialBotApiMethod<?>> messages) {

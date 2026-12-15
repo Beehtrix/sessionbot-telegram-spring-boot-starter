@@ -2,7 +2,6 @@ package io.github.baevkir.sessionbot.handler;
 
 import io.github.baevkir.sessionbot.CommandContext;
 import org.reactivestreams.Publisher;
-import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.objects.photo.PhotoSize;
 
 import java.util.List;
@@ -18,5 +17,5 @@ public interface PhotoHandler {
 
     boolean supports(List<PhotoSize> photos);
 
-    Publisher<? extends PartialBotApiMethod<?>> handle(CommandContext context, List<PhotoSize> photos);
+    Publisher<?> handle(CommandContext context, List<PhotoSize> photos);
 }

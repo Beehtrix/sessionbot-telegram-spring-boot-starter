@@ -2,7 +2,6 @@ package io.github.baevkir.sessionbot.handler;
 
 import io.github.baevkir.sessionbot.CommandContext;
 import org.reactivestreams.Publisher;
-import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 
 /**
  * Handles a plain text message sent outside any command flow. Implemented as Spring beans by the
@@ -16,5 +15,5 @@ public interface TextHandler {
         return true;
     }
 
-    Publisher<? extends PartialBotApiMethod<?>> handle(CommandContext context, String text);
+    Publisher<?> handle(CommandContext context, String text);
 }
