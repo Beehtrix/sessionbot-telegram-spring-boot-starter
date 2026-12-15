@@ -4,6 +4,9 @@
 
 ### Added
 
+- `ScreenSender.withTimeout(Duration)` is the same screen sender with each Telegram call bounded (#134): an edit and
+  the send it falls back to are bounded apart, and a timed-out edit fails the call without sending. A custom
+  `ScreenSender` is bounded as a whole call instead.
 - Answers addressed by position (#139). A prompt remembers the parameter it asks, so a tap on an older prompt's
   button, or a reply to it, changes that answer and keeps the others, and the current question is sent again.
   `CommandBuilder.at(position)` (`#at:<position>`) makes a button whose answers start at a template position, or,
@@ -27,6 +30,9 @@
   turns them off in the starter's renderers. A `DateParameterRenderer` or `TimeParameterRenderer` the app builds
   itself ignores both settings: pass the `Clock` and `false` to its new constructor.
 - A date or time parameter's options show in its prompt, in place of the quick answers (#141). They were ignored.
+- Without a token, a screen with a button whose action no `@OnCallback` method takes fails as online (#136). It was
+  rendered, so the mistake passed tests and failed only in production. Register the handler in the test's context, or
+  drop the button.
 - A command in the menu (a `@BotCommand` not `hidden`) without a description, with a name other than 1 to 32
   lowercase Latin letters, digits or underscores, or with a description over 256 characters, fails startup, naming
   its class (#130). It fails without a token too, so an app's test contexts fail with it. Telegram refused the whole

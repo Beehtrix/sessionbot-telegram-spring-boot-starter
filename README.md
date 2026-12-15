@@ -1012,6 +1012,9 @@ each call bounded, for code that must not wait long. A call with no answer in ti
 `TelegramCallException`, logged once, as one Telegram never answered: the request may still land.
 Cancelling a call (a timeout, a `dispose()`) interrupts it, and a failure after that is not reported.
 
+`screens.withTimeout(Duration)` does the same for a `ScreenSender`: each Telegram call it makes is
+bounded, an edit and the send it falls back to apart, and a timed-out edit does not fall back to a send.
+
 The sender logs each failed call at WARN. Code that reports its failures itself, say a notice retried
 every 30 seconds while Telegram is unreachable, uses `sender.quiet()`: the same sender, with its
 failures (a timeout too) logged at DEBUG and returned as before. The starter does the same where it
@@ -1139,6 +1142,7 @@ starts without mocking them. Nothing reaches Telegram, and a warning at startup 
 - `OutboundMessageBus` drops what it is sent;
 - `CommandMenuService` completes at once;
 - `FileDownloader.download` fails with an `IllegalStateException`.
+- a screen with a button whose action no `@OnCallback` method takes fails when it is sent, as online.
 
 An application with a bean of its own named like an offline one (`messageSender`, `messageExecutor`, ...)
 but of another type can switch the offline beans off with

@@ -23,6 +23,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import io.github.baevkir.sessionbot.fixtures.BoardActions;
 import io.github.baevkir.sessionbot.fixtures.OpenBoard;
 import io.github.baevkir.sessionbot.screen.Button;
 import io.github.baevkir.sessionbot.screen.Media;
@@ -44,6 +45,7 @@ import java.time.Duration;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ExtendWith(OutputCaptureExtension.class)
 class SessionBotOfflineAutoConfigurationTest {
@@ -72,7 +74,7 @@ class SessionBotOfflineAutoConfigurationTest {
 
     @Test
     void aScreenSenderWithoutAToken() {
-        runner.run(context -> {
+        runner.withBean(BoardActions.class).run(context -> {
             assertThat(context).hasNotFailed();
             var screens = context.getBean(ScreenSender.class);
             StepVerifier.create(screens.send("1", Screen.of(Text.of("x")).row(Button.of("Go", new OpenBoard(1))), null))
@@ -83,6 +85,16 @@ class SessionBotOfflineAutoConfigurationTest {
             StepVerifier.create(context.getBean(SelfDeletingMessages.class)
                     .send("1", Screen.of(Text.of("x")), null, Duration.ofSeconds(5)))
                 .verifyComplete();
+        });
+    }
+
+    @DisplayName("an offline screen sender ignores a timeout")
+    @Test
+    void anOfflineScreenSenderIgnoresATimeout() {
+        runner.run(context -> {
+            var screens = context.getBean(ScreenSender.class);
+            assertThat(screens.withTimeout(Duration.ofSeconds(1))).isSameAs(screens);
+            assertThatThrownBy(() -> screens.withTimeout(Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
         });
     }
 
