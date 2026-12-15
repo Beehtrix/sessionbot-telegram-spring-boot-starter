@@ -2,7 +2,6 @@ package io.github.baevkir.sessionbot.handler;
 
 import io.github.baevkir.sessionbot.CommandContext;
 import org.reactivestreams.Publisher;
-import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 
 /**
  * Learns that the bot's own membership changed: a user blocked or unblocked it, or it was added to or removed from a
@@ -11,5 +10,6 @@ import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMet
  */
 public interface BotMembershipHandler {
 
-    Publisher<? extends PartialBotApiMethod<?>> changed(CommandContext context, BotMembership change);
+    /** Emits Telegram methods, Screens (shown as a new message) or Responses; any other element is skipped. */
+    Publisher<?> changed(CommandContext context, BotMembership change);
 }

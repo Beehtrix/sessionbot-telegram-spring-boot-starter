@@ -18,6 +18,10 @@
   conversation was opened from into the question and the command show its result on the same card. When the
   prompt's `onCard` has to send a message instead, as after a typed command, that message becomes the conversation's
   card.
+- `TextHandler`, `PhotoHandler`, `DocumentHandler`, `ContactHandler`, `UpdateHandler` and `BotMembershipHandler`
+  return a `Publisher<?>` of Telegram methods, `Screen`s or `Response`s, run as a command's are (#135). A `Screen`
+  is shown as a new message; any other element is skipped. Code that calls a handler through its interface may need
+  a cast.
 
 ### Changed
 

@@ -726,7 +726,7 @@ public class TelegramUpdateHandler {
                 .map(handler -> handler.requiresAuthorization(update.getUpdate())
                     ? dispatchBare(context, UpdateKinds.name(update.getUpdate()),
                         bareContext -> handler.handle(bareContext, update.getUpdate()))
-                    : unchecked(context, Flux.defer(() -> handler.handle(context, update.getUpdate()))));
+                    : unchecked(context, () -> handler.handle(context, update.getUpdate())));
             if (otherDispatch.isPresent()) {
                 return otherDispatch;
             }
@@ -863,7 +863,7 @@ public class TelegramUpdateHandler {
         if (raw.hasMyChatMember() && !membershipHandlers.isEmpty()) {
             var change = BotMembership.of(raw.getMyChatMember());
             return Flux.fromIterable(membershipHandlers)
-                .concatMap(handler -> executed(Flux.defer(() -> handler.changed(context, change)), context)
+                .concatMap(handler -> executed(resolved(Flux.defer(() -> Flux.from(handler.changed(context, change))), context), context)
                     .onErrorResume(error -> {
                         log.warn("{} failed on the bot's membership in chat {}", handler.getClass().getName(),
                             context.getChatId(), error);
@@ -895,13 +895,13 @@ public class TelegramUpdateHandler {
                     UpdateKinds.name(raw), userName(context));
                 return Flux.empty();
             }
-            return unchecked(context, Flux.defer(() -> handler.handle(context, raw)));
+            return unchecked(context, () -> handler.handle(context, raw));
         });
     }
 
     /** A handler's results, executed; its errors become command errors, as the other bare handlers' do. */
-    private Flux<PartialBotApiMethod<?>> unchecked(CommandContext context, Publisher<? extends PartialBotApiMethod<?>> handling) {
-        return executed(handling, context).onErrorMap(error -> error instanceof BotCommandException ? error
+    private Flux<PartialBotApiMethod<?>> unchecked(CommandContext context, Supplier<Publisher<?>> handling) {
+        return executed(resolved(Flux.defer(() -> Flux.from(handling.get())), context), context).onErrorMap(error -> error instanceof BotCommandException ? error
             : new BotCommandException(context, error));
     }
 

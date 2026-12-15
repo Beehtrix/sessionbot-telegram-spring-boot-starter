@@ -2,7 +2,6 @@ package io.github.baevkir.sessionbot.handler;
 
 import io.github.baevkir.sessionbot.CommandContext;
 import org.reactivestreams.Publisher;
-import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.objects.Update;
 
 /**
@@ -14,8 +13,11 @@ public interface UpdateHandler {
 
     boolean supports(Update update);
 
-    /** {@code context.getChatId()} is the update's chat, {@code null} when it names none; {@code getUser()} who acted. */
-    Publisher<? extends PartialBotApiMethod<?>> handle(CommandContext context, Update update);
+    /**
+     * {@code context.getChatId()} is the update's chat, {@code null} when it names none; {@code getUser()} who acted.
+     * Emits Telegram methods, Screens (shown as a new message) or Responses; any other element is skipped.
+     */
+    Publisher<?> handle(CommandContext context, Update update);
 
     /**
      * Whether the {@code AuthInterceptor} must admit the update's sender first. Return {@code false} for updates from

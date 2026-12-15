@@ -6,10 +6,12 @@ import io.github.baevkir.sessionbot.MessageExecutor;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import io.github.baevkir.sessionbot.handler.BotMembershipHandler;
 import io.github.baevkir.sessionbot.handler.ContactHandler;
 import io.github.baevkir.sessionbot.handler.DocumentHandler;
 import io.github.baevkir.sessionbot.handler.PhotoHandler;
 import io.github.baevkir.sessionbot.handler.TextHandler;
+import io.github.baevkir.sessionbot.handler.UpdateHandler;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import io.github.baevkir.sessionbot.screen.Response;
 import io.github.baevkir.sessionbot.screen.Screen;
@@ -217,6 +219,92 @@ class HandlerScreensTest {
             }
             assertThat(cause).isInstanceOf(IllegalStateException.class).hasMessageContaining("ResponseExecutor");
         });
+    }
+
+    @Test
+    void anUpdateHandlerReturningAScreenSendsIt() {
+        UpdateHandler located = updateHandler(true, Mono.just(CARD));
+
+        run(withOthers(List.of(located), List.of()), Fixtures.locationUpdate(1, CHAT, 10));
+
+        assertSentCard();
+    }
+
+    @Test
+    void anUnauthorizedUpdateHandlerReturningAScreenSendsIt() {
+        UpdateHandler located = updateHandler(false, Mono.just(CARD));
+
+        run(withOthers(List.of(located), List.of()), Fixtures.locationUpdate(1, CHAT, 10));
+
+        assertSentCard();
+    }
+
+    @Test
+    void anUpdateHandlerOnTheOtherPathReturningAScreenSendsIt() {
+        UpdateHandler joined = updateHandler(false, Mono.just(CARD));
+
+        run(withOthers(List.of(joined), List.of()), Fixtures.joinRequestUpdate(1, CHAT));
+
+        assertSentCard();
+    }
+
+    @Test
+    void anUpdateHandlerOnTheFreePathReturningAScreenSendsIt() {
+        UpdateHandler joined = updateHandler(false, Mono.just(CARD));
+
+        withOthers(List.of(joined), List.of()).handleFree(Fixtures.wrap(Fixtures.joinRequestUpdate(1, CHAT)))
+            .collectList().block(Duration.ofSeconds(5));
+
+        assertSentCard();
+    }
+
+    @Test
+    void aMembershipHandlerReturningAScreenSendsIt() {
+        BotMembershipHandler membership = (context, change) -> Mono.just(CARD);
+
+        run(withOthers(List.of(), List.of(membership)),
+            Fixtures.myChatMemberUpdate(1, CHAT, "private", "member", "kicked"));
+
+        assertSentCard();
+    }
+
+    @Test
+    void aFailingUpdateHandlerIsStillDropped() {
+        UpdateHandler failing = updateHandler(false, Mono.error(new IllegalStateException("boom")));
+
+        var emitted = withOthers(List.of(failing), List.of())
+            .handleUpdates(Flux.just(Fixtures.wrap(Fixtures.joinRequestUpdate(1, CHAT))))
+            .collectList().block(Duration.ofSeconds(5));
+
+        assertThat(emitted).isEmpty();
+        verify(sender, never()).send(any());
+    }
+
+    private static UpdateHandler updateHandler(boolean authorized, Mono<?> result) {
+        return new UpdateHandler() {
+            @Override
+            public boolean supports(Update update) {
+                return true;
+            }
+
+            @Override
+            public Mono<?> handle(CommandContext context, Update update) {
+                return result;
+            }
+
+            @Override
+            public boolean requiresAuthorization(Update update) {
+                return authorized;
+            }
+        };
+    }
+
+    private TelegramUpdateHandler withOthers(List<UpdateHandler> updates, List<BotMembershipHandler> memberships) {
+        return new TelegramUpdateHandler(commandsFactory, allow(), executor, List.of(), List.of(), List.of(),
+            List.of(), List.of(), new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(),
+            List.of(), new DeletionTimers(sender, Schedulers.parallel()),
+            new CallbackAnswers(executor, Duration.ofSeconds(30), Schedulers.parallel()),
+            updates, memberships, null, TelegramUpdateHandler.DEFAULT_CHAT_IDLE_TTL, Clock.systemUTC(), responses);
     }
 
     private void assertSentCard() {

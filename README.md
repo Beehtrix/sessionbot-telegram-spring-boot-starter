@@ -670,6 +670,24 @@ a bean of the matching handler interface:
 Dispatch tries contact, then document, then photo, then the `ReplyHandler` beans in order, then
 text, then the `TextRouter`, and the first match handles the update.
 
+A `TextHandler`, `ContactHandler`, `DocumentHandler` or `PhotoHandler` returns a `Publisher<?>` of Telegram
+methods, `Screen`s or `Response`s, run as a command's are; a single screen is `Mono.just(screen)`. With no card
+to edit, `onCard` sends a new message. Any other element is skipped.
+
+```java
+@Component
+class Notes implements TextHandler {
+
+    public boolean supports(String text) {
+        return true;
+    }
+
+    public Mono<Response> handle(CommandContext context, String text) {
+        return Mono.just(Response.send(Screen.of(Text.of("Saved: " + text))));
+    }
+}
+```
+
 To read the file a document or photo carries, inject `FileDownloader` and call
 `download(fileId, maxBytes)`. It returns the bytes in memory, or fails with `FileTooLargeException` over
 the cap, whether or not Telegram reports the size. Telegram answers `getFile` only after copying the file
@@ -725,6 +743,11 @@ class Reactions implements UpdateHandler {
 was `ADDED` to or `REMOVED` from a group or channel (`OTHER` for a promotion or a restriction). Every such bean
 gets each change, without the `AuthInterceptor`. A bot that writes to people on its own (digests, reminders)
 can stop writing to someone who blocked it.
+
+An `UpdateHandler` and a `BotMembershipHandler` return a `Publisher<?>` too, of Telegram methods, `Screen`s or
+`Response`s, run as a command's are, so a handler may answer with `Mono.just(Response.send(screen))` or just
+`Mono.just(screen)`; with no card to edit, `onCard` sends. A handler that fails is logged and its result dropped, as
+before.
 
 Telegram sends every kind of update except `chat_member`, `message_reaction` and `message_reaction_count`
 unless asked: set `sessionbot.telegram.allowed-updates` to the kinds you want. The list replaces Telegram's
