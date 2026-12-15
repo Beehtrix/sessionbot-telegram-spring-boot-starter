@@ -232,9 +232,7 @@ conversation, so keep it cheap; if its options change, an answer no longer among
 provider that returns no options leaves an `onlyOptions` parameter unanswerable with the default renderer:
 return at least one, or give the parameter a renderer of its own, which receives the empty list and can
 say why. Setting both `options` and `optionsProvider`, `onlyOptions` with no options, or a provider type
-with no bean fails startup. Rejecting an answer also drops every answer after it, literals included, so
-with `{size}&go` the command no longer matches once the size is asked again: put literals first
-(`size&{size}`).
+with no bean fails startup. A rejected answer is dropped alone: the answers after it stay, literals included.
 
 Any other answer that does not convert to its parameter's type (`abc` for a `Long`, a date that does not
 parse) is asked again too, saying to enter a valid value (label `param.invalid`). The same renderer prompts
