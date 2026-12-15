@@ -1111,6 +1111,7 @@ starts without mocking them. Nothing reaches Telegram, and a warning at startup 
 - `OutboundMessageBus` drops what it is sent;
 - `CommandMenuService` completes at once;
 - `FileDownloader.download` fails with an `IllegalStateException`.
+- a screen with a button whose action no `@OnCallback` method takes fails when it is sent, as online.
 
 An application with a bean of its own named like an offline one (`messageSender`, `messageExecutor`, ...)
 but of another type can switch the offline beans off with
