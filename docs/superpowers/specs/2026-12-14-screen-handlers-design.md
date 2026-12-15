@@ -53,9 +53,11 @@ public Publisher<?> handle(CommandContext context, String text) {
 - Their elements are resolved as a command's results are (`InvocationResultResolver`), one by one and in order: a
   Telegram method is executed as it is, a `Screen` runs as `Response.onCard(screen)`, a `Response` is carried out
   by the `ResponseExecutor`, and anything else is skipped with a DEBUG line.
-- A handler's context has no card to edit, so `onCard` sends a new message.
-- A failure keeps today's handling of each handler: a bare handler's error becomes a command error; an
-  `UpdateHandler`'s or `BotMembershipHandler`'s error is logged and dropped.
+- A handler's context has no card to edit, so `onCard` sends a new message; the exception is an `UpdateHandler` on a tap
+  on an inline message, whose card is that message, so it is edited.
+- A failure keeps today's handling of each handler: an error on a message becomes a command error; an
+  `UpdateHandler`'s or `BotMembershipHandler`'s error on any other update is logged and dropped. A null result fails
+  like any other handler error.
 - `ReplyHandler` (`Reply.of(methods)`) and `TextRouter` are unchanged.
 
 ### #136 The offline renderer checks actions

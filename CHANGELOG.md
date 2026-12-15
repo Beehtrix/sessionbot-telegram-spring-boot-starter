@@ -23,6 +23,10 @@
   turns them off. `sessionbot.telegram.time-zone` (default the JVM's zone) decides what today and now are, for the
   calendar too. `DateParameterRenderer` and `TimeParameterRenderer` take a `Clock` and the switch in a new
   constructor; the old one keeps the JVM's zone and the quick answers.
+- `TextHandler`, `PhotoHandler`, `DocumentHandler`, `ContactHandler`, `UpdateHandler` and `BotMembershipHandler`
+  return a `Publisher<?>` of Telegram methods, `Screen`s or `Response`s, run as a command's are (#135). A `Screen`
+  runs as `Response.onCard`, so on a tap on an inline message it edits that message and otherwise sends a new one;
+  any other element is skipped. Code that calls a handler through its interface may need a cast.
 
 ### Changed
 

@@ -701,6 +701,24 @@ a bean of the matching handler interface:
 Dispatch tries contact, then document, then photo, then the `ReplyHandler` beans in order, then
 text, then the `TextRouter`, and the first match handles the update.
 
+A `TextHandler`, `ContactHandler`, `DocumentHandler` or `PhotoHandler` returns a `Publisher<?>` of Telegram
+methods, `Screen`s or `Response`s, run as a command's are; a single screen is `Mono.just(screen)`. With no card
+to edit, `onCard` sends a new message. Any other element is skipped.
+
+```java
+@Component
+class Notes implements TextHandler {
+
+    public boolean supports(String text) {
+        return true;
+    }
+
+    public Mono<Response> handle(CommandContext context, String text) {
+        return Mono.just(Response.send(Screen.of(Text.of("Saved: " + text))));
+    }
+}
+```
+
 To read the file a document or photo carries, inject `FileDownloader` and call
 `download(fileId, maxBytes)`. It returns the bytes in memory, or fails with `FileTooLargeException` over
 the cap, whether or not Telegram reports the size. Telegram answers `getFile` only after copying the file
@@ -747,7 +765,7 @@ class Reactions implements UpdateHandler {
   reaction, a boost, a reaction count) is not checked: its handler decides whom to serve, since anyone can add
   the bot to their own channel.
 - **Taps on inline messages** are answered like every tap, unless the handler returns its own
-  `AnswerCallbackQuery`. Commands and typed actions do not run there: an inline message has no chat for a
+  `AnswerCallbackQuery` or a `Response.toast`. Commands and typed actions do not run there: an inline message has no chat for a
   conversation.
 - **What nobody handles** is dropped on arrival, so it costs nothing. A message with no text and no handler
   still gets `/help`.
@@ -756,6 +774,12 @@ class Reactions implements UpdateHandler {
 was `ADDED` to or `REMOVED` from a group or channel (`OTHER` for a promotion or a restriction). Every such bean
 gets each change, without the `AuthInterceptor`. A bot that writes to people on its own (digests, reminders)
 can stop writing to someone who blocked it.
+
+An `UpdateHandler` and a `BotMembershipHandler` return a `Publisher<?>` too, of Telegram methods, `Screen`s or
+`Response`s, run as a command's are, so a handler may answer with `Mono.just(Response.send(screen))` or just
+`Mono.just(screen)`; a `Screen` runs as `Response.onCard`, so on a tap on an inline message it edits that message
+and otherwise sends a new one. A handler that fails is handled as before: on a message the failure is a command's
+error, on any other update it is logged and its result dropped.
 
 Telegram sends every kind of update except `chat_member`, `message_reaction` and `message_reaction_count`
 unless asked: set `sessionbot.telegram.allowed-updates` to the kinds you want. The list replaces Telegram's
@@ -1141,7 +1165,7 @@ starts without mocking them. Nothing reaches Telegram, and a warning at startup 
 - `MessageExecutor.execute` returns `null`, so `executeOrThrow` throws `TelegramApiException` ("No result");
 - `OutboundMessageBus` drops what it is sent;
 - `CommandMenuService` completes at once;
-- `FileDownloader.download` fails with an `IllegalStateException`.
+- `FileDownloader.download` fails with an `IllegalStateException`;
 - a screen with a button whose action no `@OnCallback` method takes fails when it is sent, as online.
 
 An application with a bean of its own named like an offline one (`messageSender`, `messageExecutor`, ...)

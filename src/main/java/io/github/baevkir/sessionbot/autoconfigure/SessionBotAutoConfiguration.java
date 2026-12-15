@@ -166,7 +166,8 @@ public class SessionBotAutoConfiguration {
             DeletionTimers deletionTimers,
             ObjectProvider<UpdateHandler> updateHandlers,
             ObjectProvider<BotMembershipHandler> membershipHandlers,
-            BotLabels botLabels) {
+            BotLabels botLabels,
+            ResponseExecutor responseExecutor) {
         return new TelegramUpdateHandler(commandsFactory, authInterceptor, messageExecutor,
             documentHandlers.orderedStream().toList(),
             contactHandlers.orderedStream().toList(),
@@ -183,7 +184,8 @@ public class SessionBotAutoConfiguration {
             membershipHandlers.orderedStream().toList(),
             botLabels,
             properties.getChatIdleTtl(),
-            Clock.systemUTC());
+            Clock.systemUTC(),
+            responseExecutor);
     }
 
     @Bean

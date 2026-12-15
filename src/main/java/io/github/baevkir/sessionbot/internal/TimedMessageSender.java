@@ -88,7 +88,7 @@ public final class TimedMessageSender implements MessageSender {
 
     @Override
     public MessageSender quiet() {
-        return quiet ? this : new TimedMessageSender(sender.quiet(), timeout, true);
+        return quiet ? this : new TimedMessageSender(ExecutorMessageSender.quietOf(sender), timeout, true);
     }
 
     static Duration requirePositive(Duration timeout) {
