@@ -270,6 +270,10 @@ Today, Now, the calendar's first month, its today marker and the hint's example 
 bot. A button's value is fixed when the prompt is drawn: Now is the time it was shown, and Today tapped after
 midnight still answers the day before.
 
+Both settings reach the starter's own renderers only. A `DateParameterRenderer` or `TimeParameterRenderer` an app
+builds itself takes a `Clock` and the switch in its constructor; `new DateParameterRenderer(labels)` keeps the JVM's
+zone and the quick answers.
+
 ### Parameter records
 
 A record can group a method's answers, with each one's `@Parameter` on its component instead of in a long

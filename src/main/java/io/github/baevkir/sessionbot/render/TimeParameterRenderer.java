@@ -40,7 +40,7 @@ public class TimeParameterRenderer implements ParameterRenderer {
         this(labels, Clock.systemDefaultZone(), true);
     }
 
-    /** A clock whose now is the clock's; with {@code quickAnswers} its hour grid starts with now and three fixed times. */
+    /** A time picker whose now is the clock's; with {@code quickAnswers} its hour grid starts with now and three fixed times. */
     public TimeParameterRenderer(BotLabels labels, Clock clock, boolean quickAnswers) {
         this.labels = labels;
         this.clock = clock;

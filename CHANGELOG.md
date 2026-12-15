@@ -24,9 +24,9 @@
 ### Changed
 
 - Every date and time prompt shows the quick answers after an upgrade (#141); `sessionbot.telegram.quick-answers=false`
-  turns them off.
+  turns them off in the starter's renderers. A `DateParameterRenderer` or `TimeParameterRenderer` the app builds
+  itself ignores both settings: pass the `Clock` and `false` to its new constructor.
 - A date or time parameter's options show in its prompt, in place of the quick answers (#141). They were ignored.
-
 - A command in the menu (a `@BotCommand` not `hidden`) without a description, with a name other than 1 to 32
   lowercase Latin letters, digits or underscores, or with a description over 256 characters, fails startup, naming
   its class (#130). It fails without a token too, so an app's test contexts fail with it. Telegram refused the whole

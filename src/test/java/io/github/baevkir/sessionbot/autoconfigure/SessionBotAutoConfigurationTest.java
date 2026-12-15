@@ -379,6 +379,38 @@ class SessionBotAutoConfigurationTest {
     }
 
     @Test
+    void theTimeZoneReachesTheDateRenderer() {
+        var furthestBehind = LocalDate.parse(firstQuickAnswer("Etc/GMT+12", "dateParameterRenderer", LocalDate.class));
+        var furthestAhead = LocalDate.parse(firstQuickAnswer("Etc/GMT-14", "dateParameterRenderer", LocalDate.class));
+
+        assertThat(furthestAhead).isAfter(furthestBehind);
+    }
+
+    @Test
+    void theTimeZoneReachesTheTimeRenderer() {
+        var furthestBehind = LocalTime.parse(firstQuickAnswer("Etc/GMT+12", "timeParameterRenderer", LocalTime.class));
+        var furthestAhead = LocalTime.parse(firstQuickAnswer("Etc/GMT-14", "timeParameterRenderer", LocalTime.class));
+
+        // the zones are 26 hours apart, two on the clock face, give or take a minute between the renders
+        assertThat(Math.floorMod(Duration.between(furthestBehind, furthestAhead).toMinutes(), 24 * 60)).isBetween(120, 121);
+    }
+
+    private String firstQuickAnswer(String timeZone, String rendererName, Class<?> parameterType) {
+        AtomicReference<String> answer = new AtomicReference<>();
+        activeRunner.withPropertyValues("sessionbot.telegram.time-zone=" + timeZone).run(context -> {
+            var request = ParameterRequest.builder().context(Fixtures.contextFor("/order"))
+                    .index(0).text("When").parameterType(parameterType).required(true).build();
+
+            var prompt = (SendMessage) Mono.from(context.getBean(rendererName, ParameterRenderer.class)
+                    .render(request)).block();
+
+            var rows = ((InlineKeyboardMarkup) prompt.getReplyMarkup()).getKeyboard();
+            answer.set(rows.getFirst().getFirst().getCallbackData());
+        });
+        return answer.get();
+    }
+
+    @Test
     void anErrorHandlerMayDependOnABeanThatSends() {
         activeRunner.withUserConfiguration(PopupsConfiguration.class)
                 .run(context -> assertThat(context).hasNotFailed().hasSingleBean(PopupErrorHandler.class));
