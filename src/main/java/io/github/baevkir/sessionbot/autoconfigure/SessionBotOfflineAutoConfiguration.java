@@ -119,10 +119,10 @@ public class SessionBotOfflineAutoConfiguration {
         return new CommandChecks(applicationContext, botLabels);
     }
 
-    /** Without a command registry there is no action to check a button against. */
+    /** Refuses a button whose action no {@code @OnCallback} method takes, as online, by the registry the checks built. */
     @Bean
-    public ScreenRenderer sessionbotScreenRenderer(BotLabels botLabels) {
-        return new ScreenRenderer(botLabels, actionType -> true);
+    public ScreenRenderer sessionbotScreenRenderer(BotLabels botLabels, ObjectProvider<CommandChecks> commandChecks) {
+        return new ScreenRenderer(botLabels, actionType -> commandChecks.getObject().handlesAction(actionType));
     }
 
     @Bean

@@ -21,6 +21,9 @@
 
 ### Changed
 
+- Without a token, a screen with a button whose action no `@OnCallback` method takes fails as online (#136). It was
+  rendered, so the mistake passed tests and failed only in production. Register the handler in the test's context, or
+  drop the button.
 - A command in the menu (a `@BotCommand` not `hidden`) without a description, with a name other than 1 to 32
   lowercase Latin letters, digits or underscores, or with a description over 256 characters, fails startup, naming
   its class (#130). It fails without a token too, so an app's test contexts fail with it. Telegram refused the whole

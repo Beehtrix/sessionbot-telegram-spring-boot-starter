@@ -13,10 +13,16 @@ import io.github.baevkir.sessionbot.fixtures.BoardActions;
 import io.github.baevkir.sessionbot.guard.CommandGuard;
 import io.github.baevkir.sessionbot.guard.GuardContext;
 import io.github.baevkir.sessionbot.guard.Guarded;
+import io.github.baevkir.sessionbot.i18n.BotLabels;
+import io.github.baevkir.sessionbot.internal.CommandChecks;
 import io.github.baevkir.sessionbot.internal.CommandsFactory;
 import io.github.baevkir.sessionbot.internal.HelpCommand;
 import io.github.baevkir.sessionbot.render.OptionsProvider;
 import io.github.baevkir.sessionbot.render.ParameterOption;
+import io.github.baevkir.sessionbot.screen.Button;
+import io.github.baevkir.sessionbot.screen.Screen;
+import io.github.baevkir.sessionbot.screen.ScreenSender;
+import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -29,6 +35,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OfflineCommandChecksTest {
 
@@ -134,6 +141,40 @@ class OfflineCommandChecksTest {
             .run(context -> assertFails(context, "Command 'unplaced', method buy"));
     }
 
+    @DisplayName("a button whose action a handler takes renders offline")
+    @Test
+    void aHandledActionRendersOffline() {
+        offline.withBean(HandledActions.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            context.getBean(ScreenSender.class)
+                .send("1", Screen.of(Text.of("x")).row(Button.of("Go", new Handled())), null).block();
+        });
+    }
+
+    @DisplayName("a button whose action no handler takes fails offline as online")
+    @Test
+    void anUnhandledActionFailsOfflineAsOnline() {
+        offline.withBean(HandledActions.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThatThrownBy(() -> context.getBean(ScreenSender.class)
+                .send("1", Screen.of(Text.of("x")).row(Button.of("Go", new Unhandled())), null).block())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("No @OnCallback method handles Unhandled");
+        });
+    }
+
+    @DisplayName("an action is unhandled until the checks have run")
+    @Test
+    void anActionIsUnhandledBeforeTheChecksRun() {
+        offline.withBean(HandledActions.class).run(context -> {
+            var checks = new CommandChecks(context, context.getBean(BotLabels.class));
+            assertThat(checks.handlesAction(Handled.class)).isFalse();
+            checks.afterSingletonsInstantiated();
+            assertThat(checks.handlesAction(Handled.class)).isTrue();
+            assertThat(checks.handlesAction(Unhandled.class)).isFalse();
+        });
+    }
+
     /** The startup failure's messages, the wrapping ones and their causes, hold every fragment. */
     private static void assertFails(AssertableApplicationContext context, String... fragments) {
         assertThat(context).hasFailed();
@@ -229,6 +270,22 @@ class OfflineCommandChecksTest {
         public SendMessage pick(
             @Parameter(value = "choice", rendering = @Rendering(optionsProvider = AbsentOptions.class)) String choice) {
             return reply(choice);
+        }
+    }
+
+    @CallbackAction("hd")
+    record Handled() {
+    }
+
+    @CallbackAction("un")
+    record Unhandled() {
+    }
+
+    public static class HandledActions {
+
+        @OnCallback
+        public SendMessage handle(Handled action) {
+            return reply("handled");
         }
     }
 
