@@ -2,10 +2,12 @@ package io.github.baevkir.sessionbot.screen;
 
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.MessageRef;
+import io.github.baevkir.sessionbot.internal.TimedScreenSender;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
 import java.util.List;
 
 /**
@@ -84,5 +86,14 @@ public interface ScreenSender {
     /** As {@link #onCard}, for a card of any kind, emitting the ref of the message the screen ended up in. */
     default Mono<MessageRef> showOnCard(CommandContext context, Screen screen) {
         return onCard(context, screen).map(MessageRef::of);
+    }
+
+    /**
+     * The same sender with each call bounded by {@code timeout}: one with no answer in time fails with a plain
+     * {@code TelegramCallException} and may still have landed. A sender the library wrote bounds each Telegram call
+     * instead.
+     */
+    default ScreenSender withTimeout(Duration timeout) {
+        return new TimedScreenSender(this, timeout);
     }
 }
