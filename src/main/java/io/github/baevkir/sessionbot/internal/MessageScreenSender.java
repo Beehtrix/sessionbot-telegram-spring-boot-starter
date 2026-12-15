@@ -17,6 +17,7 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.ForceReplyKeyboa
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -95,6 +96,13 @@ public class MessageScreenSender implements ScreenSender {
     @Override
     public Mono<MessageRef> sendEphemeral(CommandContext context, Screen screen) {
         return Mono.defer(() -> sendEphemeral(context, renderer.render(screen, context.getUser())));
+    }
+
+    /** The same sender with each Telegram call bounded by {@code timeout}, an edit and the send it falls back to apart. */
+    @Override
+    public MessageScreenSender withTimeout(Duration timeout) {
+        var timed = messageSender.withTimeout(timeout);
+        return timed == messageSender ? this : new MessageScreenSender(timed, renderer, sends);
     }
 
     /**

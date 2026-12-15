@@ -4,6 +4,9 @@
 
 ### Added
 
+- `ScreenSender.withTimeout(Duration)` is the same screen sender with each Telegram call bounded (#134): an edit and
+  the send it falls back to are bounded apart, and a timed-out edit fails the call without sending. A custom
+  `ScreenSender` is bounded as a whole call instead.
 - Answers addressed by position (#139). A prompt remembers the parameter it asks, so a tap on an older prompt's
   button, or a reply to it, changes that answer and keeps the others, and the current question is sent again.
   `CommandBuilder.at(position)` (`#at:<position>`) makes a button whose answers start at a template position, or,

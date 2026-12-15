@@ -44,6 +44,7 @@ import java.time.Duration;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ExtendWith(OutputCaptureExtension.class)
 class SessionBotOfflineAutoConfigurationTest {
@@ -83,6 +84,16 @@ class SessionBotOfflineAutoConfigurationTest {
             StepVerifier.create(context.getBean(SelfDeletingMessages.class)
                     .send("1", Screen.of(Text.of("x")), null, Duration.ofSeconds(5)))
                 .verifyComplete();
+        });
+    }
+
+    @DisplayName("an offline screen sender ignores a timeout")
+    @Test
+    void anOfflineScreenSenderIgnoresATimeout() {
+        runner.run(context -> {
+            var screens = context.getBean(ScreenSender.class);
+            assertThat(screens.withTimeout(Duration.ofSeconds(1))).isSameAs(screens);
+            assertThatThrownBy(() -> screens.withTimeout(Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
         });
     }
 
