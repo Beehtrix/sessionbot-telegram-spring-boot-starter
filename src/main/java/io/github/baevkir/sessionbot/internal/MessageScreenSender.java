@@ -102,6 +102,9 @@ public class MessageScreenSender implements ScreenSender {
     @Override
     public MessageScreenSender withTimeout(Duration timeout) {
         var timed = messageSender.withTimeout(timeout);
+        if (timed == null) {
+            timed = new TimedMessageSender(messageSender, timeout);
+        }
         return timed == messageSender ? this : new MessageScreenSender(timed, renderer, sends);
     }
 

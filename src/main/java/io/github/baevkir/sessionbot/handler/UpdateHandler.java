@@ -15,7 +15,8 @@ public interface UpdateHandler {
 
     /**
      * {@code context.getChatId()} is the update's chat, {@code null} when it names none; {@code getUser()} who acted.
-     * Emits Telegram methods, Screens (shown as a new message) or Responses; any other element is skipped.
+     * Emits Telegram methods, Screens (run as {@code Response.onCard}: on a tap on an inline message they edit that
+     * message, otherwise they send a new one) or Responses; any other element is skipped.
      */
     Publisher<?> handle(CommandContext context, Update update);
 

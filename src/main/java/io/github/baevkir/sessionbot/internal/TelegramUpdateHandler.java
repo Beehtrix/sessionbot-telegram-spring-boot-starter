@@ -747,7 +747,7 @@ public class TelegramUpdateHandler {
         Mono<Flux<PartialBotApiMethod<?>>> unclaimed = Mono.fromSupplier(() -> textHandlers.stream()
             .filter(handler -> handler.supports(text))
             .findFirst()
-            .map(handler -> executed(resolved(handler.handle(context, text), context), context))
+            .map(handler -> executed(resolved(() -> handler.handle(context, text), context), context))
             .orElseGet(() -> textRouters.isEmpty() ? help(context) : route(context, text, continueIn)));
         return authorizedBare(context, "text",
             () -> claimFrom(0, context, text)
@@ -834,7 +834,7 @@ public class TelegramUpdateHandler {
     private Flux<PartialBotApiMethod<?>> dispatchBare(ConversationState context, String description,
                                                      Function<CommandContext, Publisher<?>> handling) {
         return authorizedBare(context, description,
-            () -> executed(resolved(handling.apply(context), context), context));
+            () -> executed(resolved(() -> handling.apply(context), context), context));
     }
 
     /** Runs {@code step} once the {@link AuthInterceptor} admits the sender; its errors become command errors. */
@@ -863,7 +863,7 @@ public class TelegramUpdateHandler {
         if (raw.hasMyChatMember() && !membershipHandlers.isEmpty()) {
             var change = BotMembership.of(raw.getMyChatMember());
             return Flux.fromIterable(membershipHandlers)
-                .concatMap(handler -> executed(resolved(Flux.defer(() -> Flux.from(handler.changed(context, change))), context), context)
+                .concatMap(handler -> executed(resolved(() -> handler.changed(context, change), context), context)
                     .onErrorResume(error -> {
                         log.warn("{} failed on the bot's membership in chat {}", handler.getClass().getName(),
                             context.getChatId(), error);
@@ -901,8 +901,9 @@ public class TelegramUpdateHandler {
 
     /** A handler's results, executed; its errors become command errors, as the other bare handlers' do. */
     private Flux<PartialBotApiMethod<?>> unchecked(CommandContext context, Supplier<Publisher<?>> handling) {
-        return executed(resolved(Flux.defer(() -> Flux.from(handling.get())), context), context).onErrorMap(error -> error instanceof BotCommandException ? error
-            : new BotCommandException(context, error));
+        return executed(resolved(handling, context), context)
+            .onErrorMap(error -> error instanceof BotCommandException ? error
+                : new BotCommandException(context, error));
     }
 
     private Optional<UpdateHandler> updateHandlerFor(Update update) {
@@ -924,10 +925,16 @@ public class TelegramUpdateHandler {
         return executed(commandsFactory.getHelpCommand().render(context), context);
     }
 
-    /** A handler's result as the Telegram methods to execute: methods as they are, screens and responses carried out. */
-    private Flux<PartialBotApiMethod<?>> resolved(Publisher<?> result, CommandContext context) {
-        return Flux.from(InvocationResultResolver.of(result, response -> carriedOut(response, context)).resolve())
-            .map(method -> (PartialBotApiMethod<?>) method);
+    /**
+     * A handler's result as the Telegram methods to execute: methods as they are, screens and responses carried out.
+     * The handler runs on subscription, and a null result fails like any other handler failure.
+     */
+    private Flux<PartialBotApiMethod<?>> resolved(Supplier<? extends Publisher<?>> handling, CommandContext context) {
+        return Flux.defer(() -> {
+            var result = Objects.requireNonNull(handling.get(), "A handler returned null");
+            return Flux.from(InvocationResultResolver.of(result, response -> carriedOut(response, context)).resolve())
+                .map(method -> (PartialBotApiMethod<?>) method);
+        });
     }
 
     private Publisher<? extends PartialBotApiMethod<?>> carriedOut(Response response, CommandContext context) {

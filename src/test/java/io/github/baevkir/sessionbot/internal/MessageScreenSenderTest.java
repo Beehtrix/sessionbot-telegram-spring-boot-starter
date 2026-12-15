@@ -101,8 +101,20 @@ class MessageScreenSenderTest {
     void setUp() {
         sender = mock(MessageSender.class);
         screens = new MessageScreenSender(sender, renderer);
-        when(sender.withTimeout(any())).thenCallRealMethod();
-        when(sender.quiet()).thenReturn(sender);
+    }
+
+    @Test
+    void aTimedSenderOverAPlainMockSendsAndEdits() {
+        var plain = mock(MessageSender.class);
+        var sent = Fixtures.message(CHAT_ID, 500, "Card");
+        when(plain.send(any())).thenReturn(Mono.just(sent));
+        when(plain.edit(any())).thenReturn(Mono.error(gone()));
+        var timed = new MessageScreenSender(plain, renderer).withTimeout(TIMEOUT);
+
+        StepVerifier.create(timed.onCard(ConversationState.forCommand(Fixtures.buttonCommandWrapper("/card")), screen))
+            .expectNext(sent)
+            .verifyComplete();
+        StepVerifier.create(timed.send(CHAT, screen, null)).expectNext(sent).verifyComplete();
     }
 
     @Test

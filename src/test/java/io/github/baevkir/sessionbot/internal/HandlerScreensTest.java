@@ -4,6 +4,7 @@ import io.github.baevkir.sessionbot.AuthInterceptor;
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.MessageExecutor;
 import io.github.baevkir.sessionbot.MessageSender;
+import io.github.baevkir.sessionbot.error.BotCommandException;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.handler.BotMembershipHandler;
@@ -22,6 +23,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.Contact;
@@ -42,6 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -273,6 +277,64 @@ class HandlerScreensTest {
         UpdateHandler failing = updateHandler(false, Mono.error(new IllegalStateException("boom")));
 
         var emitted = withOthers(List.of(failing), List.of())
+            .handleUpdates(Flux.just(Fixtures.wrap(Fixtures.joinRequestUpdate(1, CHAT))))
+            .collectList().block(Duration.ofSeconds(5));
+
+        assertThat(emitted).isEmpty();
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void anUpdateHandlerReturningAScreenOnAnInlineTapEditsThatMessage() {
+        UpdateHandler taps = updateHandler(false, Mono.just(CARD));
+
+        withOthers(List.of(taps), List.of()).handleFree(Fixtures.wrap(Fixtures.inlineTapUpdate(1, "inline-1", "x")))
+            .collectList().block(Duration.ofSeconds(5));
+
+        var edit = ArgumentCaptor.forClass(EditMessageText.class);
+        verify(sender).edit(edit.capture());
+        assertThat(edit.getValue().getInlineMessageId()).isEqualTo("inline-1");
+        assertThat(edit.getValue().getText()).isEqualTo("Card");
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void aToastFromAnUpdateHandlerOnAnInlineTapAnswersTheTap() {
+        UpdateHandler taps = updateHandler(false, Mono.just(Response.empty().toast("Done")));
+
+        var emitted = withOthers(List.of(taps), List.of()).handleFree(
+            Fixtures.wrap(Fixtures.inlineTapUpdate(1, "inline-1", "x"))).collectList().block(Duration.ofSeconds(5));
+
+        var executed = ArgumentCaptor.forClass(PartialBotApiMethod.class);
+        verify(executor, atLeast(0)).execute(executed.capture());
+        assertThat(executed.getAllValues()).filteredOn(AnswerCallbackQuery.class::isInstance)
+            .singleElement().satisfies(answer -> assertThat(((AnswerCallbackQuery) answer).getText()).isEqualTo("Done"));
+        assertThat(emitted).hasSize(1);
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void aTextHandlerReturningNullFailsAsAHandlerError() {
+        TextHandler text = (context, value) -> null;
+        var failure = new ArrayList<Throwable>();
+
+        withText(text).handleUpdates(Flux.just(Fixtures.wrap(Fixtures.messageUpdate(1, CHAT, 10, "hello"))))
+            .collectList().onErrorResume(error -> {
+                failure.add(error);
+                return Mono.empty();
+            }).block(Duration.ofSeconds(5));
+
+        assertThat(failure).singleElement().satisfies(error -> {
+            assertThat(error).isInstanceOf(BotCommandException.class);
+            assertThat(error.getCause()).isInstanceOf(NullPointerException.class);
+        });
+    }
+
+    @Test
+    void anUpdateHandlerReturningNullOnAnotherUpdateIsLoggedAndDropped() {
+        UpdateHandler nothing = updateHandler(false, null);
+
+        var emitted = withOthers(List.of(nothing), List.of())
             .handleUpdates(Flux.just(Fixtures.wrap(Fixtures.joinRequestUpdate(1, CHAT))))
             .collectList().block(Duration.ofSeconds(5));
 
