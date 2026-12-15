@@ -734,7 +734,7 @@ class Reactions implements UpdateHandler {
   reaction, a boost, a reaction count) is not checked: its handler decides whom to serve, since anyone can add
   the bot to their own channel.
 - **Taps on inline messages** are answered like every tap, unless the handler returns its own
-  `AnswerCallbackQuery`. Commands and typed actions do not run there: an inline message has no chat for a
+  `AnswerCallbackQuery` or a `Response.toast`. Commands and typed actions do not run there: an inline message has no chat for a
   conversation.
 - **What nobody handles** is dropped on arrival, so it costs nothing. A message with no text and no handler
   still gets `/help`.
@@ -746,8 +746,9 @@ can stop writing to someone who blocked it.
 
 An `UpdateHandler` and a `BotMembershipHandler` return a `Publisher<?>` too, of Telegram methods, `Screen`s or
 `Response`s, run as a command's are, so a handler may answer with `Mono.just(Response.send(screen))` or just
-`Mono.just(screen)`; with no card to edit, `onCard` sends. A handler that fails is logged and its result dropped, as
-before.
+`Mono.just(screen)`; a `Screen` runs as `Response.onCard`, so on a tap on an inline message it edits that message
+and otherwise sends a new one. A handler that fails is handled as before: on a message the failure is a command's
+error, on any other update it is logged and its result dropped.
 
 Telegram sends every kind of update except `chat_member`, `message_reaction` and `message_reaction_count`
 unless asked: set `sessionbot.telegram.allowed-updates` to the kinds you want. The list replaces Telegram's
@@ -1133,7 +1134,7 @@ starts without mocking them. Nothing reaches Telegram, and a warning at startup 
 - `MessageExecutor.execute` returns `null`, so `executeOrThrow` throws `TelegramApiException` ("No result");
 - `OutboundMessageBus` drops what it is sent;
 - `CommandMenuService` completes at once;
-- `FileDownloader.download` fails with an `IllegalStateException`.
+- `FileDownloader.download` fails with an `IllegalStateException`;
 - a screen with a button whose action no `@OnCallback` method takes fails when it is sent, as online.
 
 An application with a bean of its own named like an offline one (`messageSender`, `messageExecutor`, ...)

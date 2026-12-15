@@ -20,7 +20,8 @@
   card.
 - `TextHandler`, `PhotoHandler`, `DocumentHandler`, `ContactHandler`, `UpdateHandler` and `BotMembershipHandler`
   return a `Publisher<?>` of Telegram methods, `Screen`s or `Response`s, run as a command's are (#135). A `Screen`
-  is shown as a new message; any other element is skipped. Code that calls a handler through its interface may need
+  runs as `Response.onCard`, so on a tap on an inline message it edits that message and otherwise sends a new one;
+  any other element is skipped. Code that calls a handler through its interface may need
   a cast.
 
 ### Changed
