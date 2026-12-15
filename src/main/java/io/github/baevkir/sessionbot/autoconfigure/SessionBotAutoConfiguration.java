@@ -284,14 +284,14 @@ public class SessionBotAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(name = "dateParameterRenderer")
-    public ParameterRenderer dateParameterRenderer(BotLabels botLabels) {
-        return new DateParameterRenderer(botLabels);
+    public ParameterRenderer dateParameterRenderer(BotLabels botLabels, SessionBotProperties properties) {
+        return new DateParameterRenderer(botLabels, Clock.system(properties.getTimeZone()), properties.isQuickAnswers());
     }
 
     @Bean
     @ConditionalOnMissingBean(name = "timeParameterRenderer")
-    public ParameterRenderer timeParameterRenderer(BotLabels botLabels) {
-        return new TimeParameterRenderer(botLabels);
+    public ParameterRenderer timeParameterRenderer(BotLabels botLabels, SessionBotProperties properties) {
+        return new TimeParameterRenderer(botLabels, Clock.system(properties.getTimeZone()), properties.isQuickAnswers());
     }
 
     /** The handlers are looked up on first use, so that a handler may depend on a bean that sends. */

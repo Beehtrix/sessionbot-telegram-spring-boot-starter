@@ -232,14 +232,45 @@ conversation, so keep it cheap; if its options change, an answer no longer among
 provider that returns no options leaves an `onlyOptions` parameter unanswerable with the default renderer:
 return at least one, or give the parameter a renderer of its own, which receives the empty list and can
 say why. Setting both `options` and `optionsProvider`, `onlyOptions` with no options, or a provider type
-with no bean fails startup. Rejecting an answer also drops every answer after it, literals included, so
-with `{size}&go` the command no longer matches once the size is asked again: put literals first
-(`size&{size}`).
+with no bean fails startup. A rejected answer is dropped alone: the answers after it stay, literals included.
 
 Any other answer that does not convert to its parameter's type (`abc` for a `Long`, a date that does not
 parse) is asked again too, saying to enter a valid value (label `param.invalid`). The same renderer prompts
 again, so a date picker or a yes/no keyboard is shown anew. A button whose value does not convert is the bot's
 own mistake, so it is also logged as a warning.
+
+### Dates and times
+
+A `LocalDate` parameter is asked with a calendar, a `LocalTime` one with an hour grid and then that hour's quarter
+hours. A row of quick answers above each takes one tap:
+
+```
+Due date? (Format: 2026-12-13)      What time?
+[Today][Tomorrow][In 2 days]        [Now][09:00][12:00][18:00]
+[     December 2026     ]           [00][01][02][03][04][05]
+ …                                   …
+```
+
+The labels are in the viewer's language (`date.today`, `date.tomorrow`, `date.dayAfterTomorrow`, `time.now`); the
+minute step has no quick row. A parameter's own options take the place of these buttons, three to a row, and show
+even with `sessionbot.telegram.quick-answers=false`, which turns off only the defaults:
+
+```java
+@CommandMethod(arguments = "remind&{at}")
+public SendMessage remind(@Parameter(value = "at", rendering = @Rendering(options = {
+        @RenderingOption("08:30"), @RenderingOption("20:30")})) LocalTime at) { ... }
+```
+
+An `OptionsProvider` gives a relative answer, such as in an hour.
+
+Today, Now, the calendar's first month, its today marker and the hint's example date are read in
+`sessionbot.telegram.time-zone`, the JVM's zone by default; Telegram does not tell a user's zone, so it is one per
+bot. A button's value is fixed when the prompt is drawn: Now is the time it was shown, and Today tapped after
+midnight still answers the day before.
+
+Both settings reach the starter's own renderers only. A `DateParameterRenderer` or `TimeParameterRenderer` an app
+builds itself takes a `Clock` and the switch in its constructor; `new DateParameterRenderer(labels)` keeps the JVM's
+zone and the quick answers.
 
 ### Parameter records
 
@@ -1162,6 +1193,8 @@ condition the starter itself uses.
 | `sessionbot.telegram.token` | *(required)* | The bot's Telegram API token. |
 | `sessionbot.telegram.bot-username` | *(required)* | The bot's Telegram username. |
 | `sessionbot.telegram.language` | `en` | Bot-wide language tag for built-in labels (prompts, `/help` chrome, ...). |
+| `sessionbot.telegram.time-zone` | *the JVM's zone* | The zone the date and time prompts read today and now in (see Dates and times above). An unknown zone fails startup. |
+| `sessionbot.telegram.quick-answers` | `true` | Whether the date and time prompts offer their quick answers; a parameter's own options show either way. |
 | `sessionbot.telegram.chat-idle-ttl` | `30m` | Idle period after which an inactive chat's update stream is released. |
 | `sessionbot.telegram.max-concurrent-chats` | `256` | Maximum number of chats processed concurrently (per-chat fan-out). |
 | `sessionbot.telegram.permit-commands` | *(empty)* | Commands that run without consulting the `AuthInterceptor` (see Authentication above). |

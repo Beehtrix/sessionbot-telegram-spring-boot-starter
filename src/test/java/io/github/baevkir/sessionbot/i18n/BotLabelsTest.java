@@ -9,6 +9,7 @@ import org.springframework.context.support.ResourceBundleMessageSource;
 import org.telegram.telegrambots.meta.api.objects.User;
 
 import java.time.DayOfWeek;
+import java.util.List;
 import java.util.Locale;
 
 import static io.github.baevkir.sessionbot.text.Text.of;
@@ -50,6 +51,20 @@ class BotLabelsTest {
         assertThat(labels(Locale.ENGLISH).closeButton()).isEqualTo("Close");
         assertThat(labels(Locale.forLanguageTag("uk")).closeButton()).isEqualTo("Закрити");
         assertThat(labels(Locale.forLanguageTag("ru")).closeButton()).isEqualTo("Закрыть");
+    }
+
+    @DisplayName("the quick answers are translated")
+    @Test
+    void quickAnswersAreTranslated() {
+        var english = labels(Locale.ENGLISH);
+        assertThat(List.of(english.today(null), english.tomorrow(null), english.dayAfterTomorrow(null), english.now(null)))
+            .containsExactly("Today", "Tomorrow", "In 2 days", "Now");
+        var ukrainian = labels(Locale.forLanguageTag("uk"));
+        assertThat(List.of(ukrainian.today(null), ukrainian.tomorrow(null), ukrainian.dayAfterTomorrow(null), ukrainian.now(null)))
+            .containsExactly("Сьогодні", "Завтра", "Післязавтра", "Зараз");
+        var russian = labels(Locale.forLanguageTag("ru"));
+        assertThat(List.of(russian.today(null), russian.tomorrow(null), russian.dayAfterTomorrow(null), russian.now(null)))
+            .containsExactly("Сегодня", "Завтра", "Послезавтра", "Сейчас");
     }
 
     @DisplayName("missingParameter formats the field argument")

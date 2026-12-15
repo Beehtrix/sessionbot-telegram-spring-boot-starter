@@ -18,14 +18,22 @@
   conversation was opened from into the question and the command show its result on the same card. When the
   prompt's `onCard` has to send a message instead, as after a typed command, that message becomes the conversation's
   card.
+- Quick answers in the date and time prompts (#141): Today, Tomorrow and the day after tomorrow above the calendar,
+  Now, 09:00, 12:00 and 18:00 above the hour grid, in the viewer's language. `sessionbot.telegram.quick-answers=false`
+  turns them off. `sessionbot.telegram.time-zone` (default the JVM's zone) decides what today and now are, for the
+  calendar too. `DateParameterRenderer` and `TimeParameterRenderer` take a `Clock` and the switch in a new
+  constructor; the old one keeps the JVM's zone and the quick answers.
 - `TextHandler`, `PhotoHandler`, `DocumentHandler`, `ContactHandler`, `UpdateHandler` and `BotMembershipHandler`
   return a `Publisher<?>` of Telegram methods, `Screen`s or `Response`s, run as a command's are (#135). A `Screen`
   runs as `Response.onCard`, so on a tap on an inline message it edits that message and otherwise sends a new one;
-  any other element is skipped. Code that calls a handler through its interface may need
-  a cast.
+  any other element is skipped. Code that calls a handler through its interface may need a cast.
 
 ### Changed
 
+- Every date and time prompt shows the quick answers after an upgrade (#141); `sessionbot.telegram.quick-answers=false`
+  turns them off in the starter's renderers. A `DateParameterRenderer` or `TimeParameterRenderer` the app builds
+  itself ignores both settings: pass the `Clock` and `false` to its new constructor.
+- A date or time parameter's options show in its prompt, in place of the quick answers (#141). They were ignored.
 - Without a token, a screen with a button whose action no `@OnCallback` method takes fails as online (#136). It was
   rendered, so the mistake passed tests and failed only in production. Register the handler in the test's context, or
   drop the button.
