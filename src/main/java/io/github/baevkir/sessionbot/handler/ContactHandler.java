@@ -13,5 +13,6 @@ public interface ContactHandler {
 
     boolean supports(Contact contact);
 
+    /** Emits Telegram methods, Screens (shown as a new message) or Responses; any other element is skipped. */
     Publisher<?> handle(CommandContext context, Contact contact);
 }

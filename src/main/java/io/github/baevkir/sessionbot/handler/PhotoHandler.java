@@ -17,5 +17,6 @@ public interface PhotoHandler {
 
     boolean supports(List<PhotoSize> photos);
 
+    /** Emits Telegram methods, Screens (shown as a new message) or Responses; any other element is skipped. */
     Publisher<?> handle(CommandContext context, List<PhotoSize> photos);
 }

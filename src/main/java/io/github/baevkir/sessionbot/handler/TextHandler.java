@@ -15,5 +15,6 @@ public interface TextHandler {
         return true;
     }
 
+    /** Emits Telegram methods, Screens (shown as a new message) or Responses; any other element is skipped. */
     Publisher<?> handle(CommandContext context, String text);
 }
