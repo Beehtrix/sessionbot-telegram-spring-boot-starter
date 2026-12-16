@@ -51,6 +51,7 @@ public class CommandsDispatcher {
     /** The action an {@code @OnCallback} method takes; {@code null} for a {@code @BotCommand}. */
     private final ActionType action;
     private final ParameterOptions parameterOptions;
+    private final FormStep formStep;
     private final ObjectMapper mapper;
     private final ApplicationContext applicationContext;
 
@@ -83,6 +84,7 @@ public class CommandsDispatcher {
         mapper.registerModule(new JavaTimeModule());
         this.parameterOptions = new ParameterOptions(commandId, methodMatcher.getMethods(), applicationContext, mapper,
             resolveBeans);
+        this.formStep = new FormStep(parameterOptions, mapper, this::labels, this::fieldPrompt);
         this.applicationContext = applicationContext;
         if (resolveBeans && applicationContext.containsBean(DEFAULT_RENDERER)) {
             // the options prompt and the built-in renderers take it as one, so a bean of another type fails startup
@@ -177,15 +179,31 @@ public class CommandsDispatcher {
 
             }
 
-            var unanswered = requested(methodDescriptor, requestedPosition)
-                .or(() -> unanswered(context, methodDescriptor, answers));
+            var requested = requested(methodDescriptor, requestedPosition);
+            var unanswered = requested.or(() -> unanswered(context, methodDescriptor, answers));
             if (unanswered.isPresent()) {
                 var parameter = unanswered.get();
                 var index = methodDescriptor.getPlaceholderIndexes().get(parameter.getName());
+                var asked = new AskedParameter(parameter.getName(), index);
+                invocationResult.askedParameter = asked;
+                var form = methodDescriptor.formOf(parameter);
+                if (form.isPresent()) {
+                    log.debug("Showing the form of '{}' of command '{}'", parameter.getName(), commandId);
+                    if (requested.isPresent()) {
+                        // Change: the field is open again, so the form waits for it
+                        context.clearAnswer(index);
+                    }
+                    invocationResult.invocationArgument = formStep.show(context, methodDescriptor, form.get(), requested);
+                    return invocationResult;
+                }
                 log.debug("Asking '{}' of command '{}'", parameter.getName(), commandId);
-                invocationResult.askedParameter = new AskedParameter(parameter.getName(), index);
-                invocationResult.invocationArgument = prompt(parameter, index, context,
+                var prompt = prompt(parameter, index, context,
                     labels().missingParameter(context, escapedDisplayName(parameter, context)));
+                invocationResult.invocationArgument = methodDescriptor.getForms().isEmpty() ? prompt
+                    : Flux.concat(formStep.values(context, methodDescriptor), Flux.defer(() -> {
+                        context.asking(asked);
+                        return prompt;
+                    }));
                 return invocationResult;
             }
             var parameters = methodDescriptor.getParameters();
@@ -529,14 +547,27 @@ public class CommandsDispatcher {
 
     /**
      * The parameter to ask for: of those without an answer that cannot be skipped, the one whose placeholder comes
-     * first in the template, since a prompted answer takes the template's next position.
+     * first in the template, since a prompted answer takes the template's next position; a form asks its fields
+     * together, where its first one is.
      */
     private Optional<ParameterDescriptor> unanswered(CommandContext context, MethodDescriptor methodDescriptor,
                                                      List<String> answers) {
         return methodDescriptor.getAnswerParameters().stream()
             .filter(parameter -> getArgument(answers, methodDescriptor, parameter).isEmpty()
                 && !skipped(context, methodDescriptor, parameter))
-            .min(Comparator.comparingInt(parameter -> methodDescriptor.getPlaceholderIndexes().get(parameter.getName())));
+            .min(Comparator.<ParameterDescriptor>comparingInt(parameter -> askingOrder(methodDescriptor, parameter))
+                .thenComparingInt(parameter -> methodDescriptor.getPlaceholderIndexes().get(parameter.getName())));
+    }
+
+    /**
+     * Where a parameter is asked among the others: a form field where its form's first field is, so a parameter whose
+     * placeholder sits between the form's fields is asked after the form; any other at its own position.
+     */
+    private static int askingOrder(MethodDescriptor methodDescriptor, ParameterDescriptor parameter) {
+        var indexes = methodDescriptor.getPlaceholderIndexes();
+        return methodDescriptor.formOf(parameter)
+            .map(form -> form.components().stream().mapToInt(field -> indexes.get(field.getName())).min().orElseThrow())
+            .orElseGet(() -> indexes.get(parameter.getName()));
     }
 
     /** The answer parameter at {@code position}, when one was asked for. */
@@ -550,11 +581,15 @@ public class CommandsDispatcher {
             .findFirst();
     }
 
+    /** Whether the update skips the optional parameter: a form's Skip skips its own field only. */
     private static boolean skipped(CommandContext context, MethodDescriptor methodDescriptor,
                                    ParameterDescriptor parameter) {
         var index = methodDescriptor.getPlaceholderIndexes().get(parameter.getName());
-        return !parameter.isRequired()
-            && context.getCurrentUpdate().map(update -> update.getDynamicParams().canSkipAnswer(index)).orElse(false);
+        var formField = methodDescriptor.formOf(parameter).isPresent();
+        return !parameter.isRequired() && context.getCurrentUpdate()
+            .map(UpdateWrapper::getDynamicParams)
+            .map(params -> formField ? skipIndex(params).equals(OptionalInt.of(index)) : params.canSkipAnswer(index))
+            .orElse(false);
     }
 
     /** The record of its components' answers, a skipped one null; its constructor's exception is the command's. */
@@ -612,6 +647,20 @@ public class CommandsDispatcher {
             });
     }
 
+    /** A form field's prompt through its plain renderer; a screen renderer, which a form cannot show, fails the command. */
+    private Publisher<? extends PartialBotApiMethod<?>> fieldPrompt(ParameterDescriptor field, int position,
+                                                                   ConversationState conversation, String text) {
+        try {
+            if (getRenderer(field) instanceof ScreenParameterRenderer) {
+                throw new IllegalStateException("Command '" + commandId + "': the form field '" + field.getName()
+                    + "' has a ScreenParameterRenderer, which a form cannot show");
+            }
+            return prompt(field, position, conversation, text);
+        } catch (RuntimeException ex) {
+            return Flux.error(new BotCommandException(conversation, ex));
+        }
+    }
+
     /** Whether an answer is there to check; an optional parameter's skip (empty) or null marker is not. */
     private static boolean isChecked(List<String> answers, Integer index, ParameterDescriptor parameter) {
         if (index == null || index >= answers.size() || answers.get(index) == null) {
@@ -622,7 +671,12 @@ public class CommandsDispatcher {
     }
 
     private String escapedDisplayName(ParameterDescriptor parameter, CommandContext context) {
-        return TelegramHtml.escape(labels().resolve(parameter.getDisplayName(), context));
+        return escapedDisplayName(parameter, context, labels());
+    }
+
+    /** The parameter's display name in the viewer's language, HTML-escaped, as its prompt names it. */
+    static String escapedDisplayName(ParameterDescriptor parameter, CommandContext context, BotLabels labels) {
+        return TelegramHtml.escape(labels.resolve(parameter.getDisplayName(), context));
     }
 
     private BotLabels labels() {
