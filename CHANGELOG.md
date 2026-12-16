@@ -23,6 +23,9 @@
   turns them off. `sessionbot.telegram.time-zone` (default the JVM's zone) decides what today and now are, for the
   calendar too. `DateParameterRenderer` and `TimeParameterRenderer` take a `Clock` and the switch in a new
   constructor; the old one keeps the JVM's zone and the quick answers.
+- Forms (#142). `@Form` on a parameter record asks its missing components all at once, each in its own message;
+  they are answered in any order, an answered one shows `Field: value` with a Change button, and the command runs
+  once every field is answered or skipped. Labels `form.value`, `form.change` and `form.skipped`.
 - `TextHandler`, `PhotoHandler`, `DocumentHandler`, `ContactHandler`, `UpdateHandler` and `BotMembershipHandler`
   return a `Publisher<?>` of Telegram methods, `Screen`s or `Response`s, run as a command's are (#135). A `Screen`
   runs as `Response.onCard`, so on a tap on an inline message it edits that message and otherwise sends a new one;
