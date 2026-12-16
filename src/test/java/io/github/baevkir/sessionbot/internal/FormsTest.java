@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.CommandBuilder;
 import io.github.baevkir.sessionbot.UpdateWrapper;
 import io.github.baevkir.sessionbot.annotation.BotCommand;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
@@ -130,6 +131,13 @@ class FormsTest {
     }
 
     @Test
+    void aFieldSkippedBeforeTheLastAnswerStaysSkipped() {
+        assertThat(run(Fixtures.commandWrapper("/task"), tap(2, 1003, "#skip:2"), reply(3, 1001, "Milk"),
+            tap(4, 1002, "dad")))
+            .contains("send: task:Milk/dad/null");
+    }
+
+    @Test
     void skipInAFormSkipsItsOwnFieldOnly() {
         assertThat(run(Fixtures.commandWrapper("/maybe"), tap(2, 1002, "#skip:1")))
             .containsExactly("send: Please provide the field 'First'.", "send: Please provide the field 'Second'.",
@@ -193,6 +201,63 @@ class FormsTest {
     @Test
     void anOnCommandMethodAsksItsFormAtOnce() {
         assertThat(run(Fixtures.commandWrapper("/ontask"))).containsExactly(TITLE, ASSIGNEE, DUE);
+    }
+
+    @Test
+    void changeAsksTheFieldAgainAtTheBottom() {
+        var described = run(Fixtures.commandWrapper("/task"), tap(2, 1002, "dad"), tap(3, 1002, "#at:1"),
+            reply(4, 1001, "Buy milk"), tap(5, 1003, "#skip:2"), tap(6, 1004, "mom"));
+
+        assertThat(described.subList(0, 9)).containsExactly(TITLE, ASSIGNEE, DUE,
+            "edit 1002: Assignee: Dad | Change=#at:1", ASSIGNEE, "delete 1002",
+            "edit 1001: Title: Buy milk | Change=#at:0", "edit 1003: Due: — | Change=#at:2",
+            "send: task:Buy milk/mom/null");
+    }
+
+    @Test
+    void aCalendarPageTurnRendersOnlyItsField() {
+        var nextMonth = CommandBuilder.create()
+            .addParam("date-renderer-date", "2027-01-01")
+            .addParam("date-renderer-continue")
+            .build();
+
+        assertThat(run(Fixtures.commandWrapper("/task"), tap(2, 1003, nextMonth)))
+            .containsExactly(TITLE, ASSIGNEE, DUE, "keyboard 1003");
+    }
+
+    @Test
+    void aRejectedAnswerIsAskedAgainForItsFieldAtTheBottom() {
+        assertThat(run(Fixtures.commandWrapper("/task"), reply(2, 1002, "zzz")))
+            .containsExactly(TITLE, ASSIGNEE, DUE,
+                "send: Please choose one of the options for the field 'Assignee'.", "delete 1002");
+    }
+
+    @Test
+    void aRejectedReplyToAValueReplacesTheValue() {
+        assertThat(run(Fixtures.commandWrapper("/task"), tap(2, 1002, "dad"), reply(3, 1002, "zzz")))
+            .containsExactly(TITLE, ASSIGNEE, DUE, "edit 1002: Assignee: Dad | Change=#at:1",
+                "send: Please choose one of the options for the field 'Assignee'.", "delete 1002");
+    }
+
+    @Test
+    void aMessageDeletedDuringTheFormIsNotDeletedAgain() {
+        var described = run(Fixtures.commandWrapper("/task"), tap(2, 1002, "dad"), tap(3, 1002, "#at:1"),
+            reply(4, 1001, "Buy milk"), tap(5, 1003, "#skip:2"), tap(6, 1004, "mom"));
+
+        assertThat(described).containsOnlyOnce("delete 1002");
+        assertThat(described.subList(described.indexOf("send: task:Buy milk/mom/null") + 1, described.size()))
+            .containsExactlyInAnyOrder("delete 1001", "delete 1003", "delete 1004", "delete 104");
+    }
+
+    @Test
+    void aRefreshShowsTheFormAnew() {
+        var described = run(Fixtures.commandWrapper("/task?Milk"), tap(2, 1001, "#refreshContext"),
+            tap(3, 1003, "dad"), tap(4, 1004, "#skip:2"));
+
+        assertThat(described.subList(0, 6)).containsExactly(ASSIGNEE, DUE, ASSIGNEE, DUE,
+            "edit 1003: Assignee: Dad | Change=#at:1", "send: task:Milk/dad/null");
+        assertThat(described.subList(6, described.size()))
+            .containsExactlyInAnyOrder("delete 1001", "delete 1002", "delete 1003", "delete 1004");
     }
 
     @Test

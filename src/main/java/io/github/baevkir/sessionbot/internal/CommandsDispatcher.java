@@ -314,18 +314,24 @@ public class CommandsDispatcher {
             .flatMapMany(method -> Flux.fromIterable(method.getAnswerParameters())
                 .filter(parameter -> isChecked(answers, method.getPlaceholderIndexes().get(parameter.getName()), parameter))
                 .sort(Comparator.comparingInt(parameter -> method.getPlaceholderIndexes().get(parameter.getName())))
-                .concatMap(parameter -> rejected(method.getPlaceholderIndexes().get(parameter.getName()), parameter,
-                    answers, context)))
+                .concatMap(parameter -> rejected(method, method.getPlaceholderIndexes().get(parameter.getName()),
+                    parameter, answers, context)))
             .next();
     }
 
-    /** Asks again for a parameter whose answer was rejected, with a hint saying why. */
+    /**
+     * Asks again for a parameter whose answer was rejected, with a hint saying why; a form field in a new message that
+     * replaces the one showing it.
+     */
     public Publisher<? extends PartialBotApiMethod<?>> reask(ConversationState context, RejectedAnswer rejected) {
         log.debug("Answer for '{}' of command '{}' is {}, asking again", rejected.parameter().getName(), commandId,
             rejected.anOption() ? "not one of its options" : "not a valid value");
         var field = escapedDisplayName(rejected.parameter(), context);
-        return prompt(rejected.parameter(), rejected.index(), context,
-            rejected.anOption() ? labels().notAnOption(context, field) : labels().invalidAnswer(context, field));
+        var text = rejected.anOption() ? labels().notAnOption(context, field) : labels().invalidAnswer(context, field);
+        if (rejected.method().formOf(rejected.parameter()).isPresent()) {
+            return formStep.reask(context, rejected.method(), rejected.parameter(), text);
+        }
+        return prompt(rejected.parameter(), rejected.index(), context, text);
     }
 
     private static MethodMatcher checked(String commandId, MethodMatcher methodMatcher) {
@@ -502,16 +508,16 @@ public class CommandsDispatcher {
     }
 
     /** The answer's rejection: outside the parameter's options first, else not converting to its type. */
-    private Mono<RejectedAnswer> rejected(int index, ParameterDescriptor parameter, List<String> answers,
-                                          CommandContext context) {
+    private Mono<RejectedAnswer> rejected(MethodDescriptor method, int index, ParameterDescriptor parameter,
+                                          List<String> answers, CommandContext context) {
         var answer = answers.get(index);
         return parameterOptions.accepts(parameter, answer, context)
             .flatMap(accepted -> {
                 if (!accepted) {
-                    return Mono.just(new RejectedAnswer(index, parameter, true));
+                    return Mono.just(new RejectedAnswer(index, parameter, true, method));
                 }
                 return converts(answer, parameter, context) ? Mono.empty()
-                    : Mono.just(new RejectedAnswer(index, parameter, false));
+                    : Mono.just(new RejectedAnswer(index, parameter, false, method));
             });
     }
 
@@ -554,7 +560,8 @@ public class CommandsDispatcher {
                                                      List<String> answers) {
         return methodDescriptor.getAnswerParameters().stream()
             .filter(parameter -> getArgument(answers, methodDescriptor, parameter).isEmpty()
-                && !skipped(context, methodDescriptor, parameter))
+                && !skipped(context, methodDescriptor, parameter)
+                && !skippedField(answers, methodDescriptor, parameter))
             .min(Comparator.<ParameterDescriptor>comparingInt(parameter -> askingOrder(methodDescriptor, parameter))
                 .thenComparingInt(parameter -> methodDescriptor.getPlaceholderIndexes().get(parameter.getName())));
     }
@@ -590,6 +597,17 @@ public class CommandsDispatcher {
             .map(UpdateWrapper::getDynamicParams)
             .map(params -> formField ? skipIndex(params).equals(OptionalInt.of(index)) : params.canSkipAnswer(index))
             .orElse(false);
+    }
+
+    /**
+     * Whether an earlier update skipped the optional form field: its empty answer stays, though a type such as
+     * {@code LocalDate} converts it to no value.
+     */
+    private static boolean skippedField(List<String> answers, MethodDescriptor methodDescriptor,
+                                        ParameterDescriptor parameter) {
+        var index = methodDescriptor.getPlaceholderIndexes().get(parameter.getName());
+        return !parameter.isRequired() && methodDescriptor.formOf(parameter).isPresent()
+            && index < answers.size() && "".equals(answers.get(index));
     }
 
     /** The record of its components' answers, a skipped one null; its constructor's exception is the command's. */
@@ -737,7 +755,10 @@ public class CommandsDispatcher {
         }
     }
 
-    /** An answer at {@code index} that {@code parameter} rejects: outside its options when {@code anOption}, else not converting. */
-    public record RejectedAnswer(int index, ParameterDescriptor parameter, boolean anOption) {
+    /**
+     * An answer at {@code index} that {@code parameter} of {@code method} rejects: outside its options when
+     * {@code anOption}, else not converting.
+     */
+    public record RejectedAnswer(int index, ParameterDescriptor parameter, boolean anOption, MethodDescriptor method) {
     }
 }
