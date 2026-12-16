@@ -88,6 +88,10 @@ public class CommandsDispatcher {
             // the options prompt and the built-in renderers take it as one, so a bean of another type fails startup
             applicationContext.getBean(DEFAULT_RENDERER, ParameterRenderer.class);
         }
+        if (resolveBeans) {
+            methodMatcher.getMethods()
+                .forEach(method -> RendererChecks.checkFormBeans(commandId, method, applicationContext));
+        }
     }
 
     /** A hidden command, keyed by the action, for one {@code @OnCallback} method; the action binds from the first answers. */

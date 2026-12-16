@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.annotation.CallbackAction;
+import io.github.baevkir.sessionbot.annotation.Form;
 import io.github.baevkir.sessionbot.annotation.Parameter;
 import org.springframework.util.ReflectionUtils;
 
@@ -33,6 +34,11 @@ record ParameterRecord(Class<?> type, List<ParameterDescriptor> components, Cons
         } catch (NoSuchMethodException ex) {
             throw new IllegalStateException("A record without its canonical constructor: " + type.getName(), ex);
         }
+    }
+
+    /** Whether the record is a {@code @Form}: its fields are asked all at once. */
+    boolean isForm() {
+        return type.isAnnotationPresent(Form.class);
     }
 
     /** Builds the record; an exception of its constructor is rethrown as it is. */

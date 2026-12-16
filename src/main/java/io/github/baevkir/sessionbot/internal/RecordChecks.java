@@ -3,6 +3,8 @@ package io.github.baevkir.sessionbot.internal;
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.DynamicParameters;
 import io.github.baevkir.sessionbot.UpdateWrapper;
+import io.github.baevkir.sessionbot.annotation.CallbackAction;
+import io.github.baevkir.sessionbot.annotation.Form;
 import io.github.baevkir.sessionbot.annotation.Parameter;
 import org.springframework.util.ClassUtils;
 import org.telegram.telegrambots.meta.api.objects.Update;
@@ -24,6 +26,7 @@ final class RecordChecks {
     }
 
     static void check(String commandId, MethodDescriptor method) {
+        checkForms(commandId, method);
         var records = method.getParameters().stream()
             .map(ParameterDescriptor::getParameterRecord)
             .filter(Objects::nonNull)
@@ -42,6 +45,29 @@ final class RecordChecks {
                 throw misconfigured(commandId, fallback, "the @CommandFallback takes no parameter record, since it has "
                     + "no template to bind its components, but " + parameterRecord.type().getSimpleName() + " is one");
             });
+    }
+
+    /** A {@code @Form} is a record the method takes as a parameter record, so each of its components is a field. */
+    private static void checkForms(String commandId, MethodDescriptor method) {
+        for (var parameter : method.getMethod().getParameters()) {
+            var type = parameter.getType();
+            if (!type.isAnnotationPresent(Form.class)) {
+                continue;
+            }
+            var name = type.getSimpleName();
+            if (!type.isRecord()) {
+                throw misconfigured(commandId, method, name + " is a @Form but no record; a form is a record whose "
+                    + "components are its fields");
+            }
+            if (type.isAnnotationPresent(CallbackAction.class)) {
+                throw misconfigured(commandId, method, name + " is both a @CallbackAction and a @Form; a button's "
+                    + "action is no form");
+            }
+            if (parameter.isAnnotationPresent(Parameter.class)) {
+                throw misconfigured(commandId, method, "the @Form " + name + " is taken with @Parameter, as one "
+                    + "answer; take it without @Parameter, so each of its components is a field");
+            }
+        }
     }
 
     private static void checkRecord(String commandId, MethodDescriptor method, ParameterRecord parameterRecord) {
