@@ -395,6 +395,10 @@ public class CommandsDispatcher {
             return asked == null ? OptionalInt.of(conversation.firstGap())
                 : positionOf(asked, current, committed, pending);
         }
+        var typed = conversation.typedField();
+        if (typed.isPresent()) {
+            return positionOf(typed.get(), current, committed, pending);
+        }
         return conversation.latestPrompt().map(ConversationState.Prompt::asked)
             .map(asked -> positionOf(asked, current, committed, pending))
             .orElseGet(() -> OptionalInt.of(conversation.firstGap()));

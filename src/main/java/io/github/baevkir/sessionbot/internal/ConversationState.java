@@ -384,6 +384,24 @@ public final class ConversationState implements CommandContext {
         return formFields;
     }
 
+    /**
+     * The form field a typed message that replies to no prompt answers: the first open one whose message has no
+     * buttons, else the first open one; empty for a tap, or when no form is shown.
+     */
+    public Optional<AskedParameter> typedField() {
+        if (getCurrentUpdate().filter(update -> update.getUpdate().hasMessage()).isEmpty()) {
+            return Optional.empty();
+        }
+        var committed = getCommittedAnswers();
+        var open = formFields.stream()
+            .filter(field -> field.position() >= committed.size() || committed.get(field.position()) == null)
+            .toList();
+        return open.stream()
+            .filter(field -> shownMessage(field.name()).filter(message -> message.getReplyMarkup() == null).isPresent())
+            .findFirst()
+            .or(() -> open.stream().findFirst());
+    }
+
     /** The step deleted {@code ref}: it shows and asks nothing any more, and the close does not delete it again. */
     public ConversationState markDeleted(MessageRef ref) {
         questionMessages.removeIf(question -> ref.equals(refOf(question)));
@@ -447,7 +465,8 @@ public final class ConversationState implements CommandContext {
 
     /**
      * Where the latest update's answers go: its {@code #at}, else the first position without an answer for a refresh,
-     * else the prompt it answers, else the latest prompt, else the first position without an answer.
+     * else the prompt it answers, else a form's {@link #typedField}, else the latest prompt, else the first position
+     * without an answer.
      */
     private int pendingPosition() {
         var explicit = getCurrentUpdate().map(update -> update.getDynamicParams().getAnswerPosition())
@@ -461,6 +480,10 @@ public final class ConversationState implements CommandContext {
         var answered = answeredPrompt();
         if (answered.isPresent()) {
             return answered.get().asked() == null ? firstGap() : answered.get().asked().position();
+        }
+        var typed = typedField();
+        if (typed.isPresent()) {
+            return typed.get().position();
         }
         return latestPrompt().map(Prompt::asked).map(AskedParameter::position).orElseGet(this::firstGap);
     }

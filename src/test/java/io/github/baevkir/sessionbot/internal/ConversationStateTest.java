@@ -8,6 +8,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.objects.message.MaybeInaccessibleMessage;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 
 import java.util.List;
 
@@ -538,6 +541,24 @@ class ConversationStateTest {
             assertThat(refreshed.shownValue(MessageRef.chat(CHAT, 500))).isEmpty();
             assertThat(refreshed.getFormFields()).isEmpty();
             assertThat(conversation.getFormFields()).containsExactly(new AskedParameter("title", 0));
+        }
+
+        @Test
+        void theAnswersBeforePlacementPutATypedMessageInTheFirstOpenTextField() {
+            var conversation = ConversationState.forCommand(Fixtures.commandWrapper("/task"));
+            var picker = Fixtures.message(CHAT_ID, 500, "Assignee?");
+            picker.setReplyMarkup(InlineKeyboardMarkup.builder()
+                .keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder().text("Dad").callbackData("dad").build()))
+                .build());
+            conversation.showsForm(List.of(new AskedParameter("assignee", 0), new AskedParameter("title", 1)))
+                .asking(new AskedParameter("title", 1))
+                .addQuestionMessage(Fixtures.message(CHAT_ID, 501, "Title?"));
+            // the picker is the latest prompt, which a typed message would answer without a form
+            conversation.asking(new AskedParameter("assignee", 0)).addQuestionMessage(picker);
+
+            conversation.addUpdate(Fixtures.wrap(Fixtures.messageUpdate(2, CHAT_ID, 102, "milk")));
+
+            assertThat(conversation.getAnswers()).containsExactly(null, "milk");
         }
     }
 }

@@ -105,6 +105,19 @@ class FormsTest {
     }
 
     @Test
+    void aTypedMessageGoesToTheFirstOpenTextField() {
+        assertThat(run(Fixtures.commandWrapper("/task"), typed(2, "Buy milk")))
+            .containsExactly(TITLE, ASSIGNEE, DUE, "edit 1001: Title: Buy milk | Change=#at:0");
+    }
+
+    @Test
+    void withNoTextFieldOpenATypedMessageGoesToTheFirstOpenField() {
+        assertThat(run(Fixtures.commandWrapper("/task"), reply(2, 1001, "Buy milk"), typed(3, "dad")))
+            .containsExactly(TITLE, ASSIGNEE, DUE, "edit 1001: Title: Buy milk | Change=#at:0",
+                "edit 1002: Assignee: Dad | Change=#at:1");
+    }
+
+    @Test
     void aRepliedAnswerShowsAsGiven() {
         assertThat(run(Fixtures.commandWrapper("/task"), reply(2, 1001, "a<b")))
             .containsExactly(TITLE, ASSIGNEE, DUE, "edit 1001: Title: a&lt;b | Change=#at:0");
@@ -370,6 +383,10 @@ class FormsTest {
 
     static UpdateWrapper reply(int updateId, int repliedToMessageId, String text) {
         return Fixtures.wrap(Fixtures.replyUpdate(updateId, Fixtures.CHAT_ID, 100 + updateId, text, repliedToMessageId));
+    }
+
+    static UpdateWrapper typed(int updateId, String text) {
+        return Fixtures.wrap(Fixtures.messageUpdate(updateId, Fixtures.CHAT_ID, 100 + updateId, text));
     }
 
     private static SendMessage sent(String chatId, String text) {
