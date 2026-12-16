@@ -376,8 +376,9 @@ public class SessionBotAutoConfiguration {
         @Bean
         public BotRegistration botRegistration(TelegramBotsLongPollingApplication telegramBotsApplication,
                                                CommandsSessionBot bot, SessionBotProperties properties,
-                                               GetUpdatesFactory getUpdates) {
-            return new BotRegistration(telegramBotsApplication, properties.getToken(), bot, getUpdates);
+                                               GetUpdatesFactory getUpdates, DefaultMenu defaultMenu) {
+            return new BotRegistration(telegramBotsApplication, properties.getToken(), bot, getUpdates,
+                defaultMenu::send, properties.getRegistrationMaxBackoff());
         }
     }
 }

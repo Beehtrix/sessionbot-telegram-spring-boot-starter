@@ -212,6 +212,10 @@ static BeanFactoryPostProcessor adminCommandsFirst() {
 The default menu is sent once the context has started, so it lists them; so must a per-chat menu (see [Per-chat
 menus](#per-chat-menus)).
 
+When Telegram cannot be reached at startup, the context still starts: registration is retried in the background,
+waiting 5 s and then doubling up to `sessionbot.telegram.registration-max-backoff` (5 m). A wrong token (401 or
+404) still fails startup. The default menu is sent again once the bot registers.
+
 A command in the menu (any command not `hidden`) needs a description of at most 256 characters and a name of 1 to
 32 lowercase Latin letters, digits or underscores, since Telegram refuses the whole menu for one entry it does not
 take. A `{key}` label is not measured: it is resolved in each language.
@@ -1396,6 +1400,7 @@ condition the starter itself uses.
 | `sessionbot.telegram.file-timeout` | `15s` | How long each `FileDownloader` attempt waits for Telegram (see Bare updates above). |
 | `sessionbot.telegram.callback-answer-timeout` | `3s` | How long a button tap may take before it is answered anyway, so its button stops spinning. |
 | `sessionbot.telegram.late-answer-ttl` | `1m` | How long the message that shows a toast which came after `callback-answer-timeout` stays; an alert's stays until it is closed. `0` drops such an answer, as before 0.11.0 (see Parameters above). |
+| `sessionbot.telegram.registration-max-backoff` | `5m` | The longest wait between attempts to register the bot when Telegram is unreachable at startup (the first wait is 5 s and doubles). |
 | `sessionbot.telegram.allowed-updates` | *(empty: all but `chat_member` and reactions)* | The kinds of update Telegram sends, by Telegram's names, replacing its default (see Every other update above). An unknown name fails startup. |
 
 Setting `token` and `bot-username` (not blank) is what starts the bot. Without them every property is
