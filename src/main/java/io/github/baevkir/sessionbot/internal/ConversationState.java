@@ -11,8 +11,10 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -38,6 +40,14 @@ public final class ConversationState implements CommandContext {
     private final List<Prompt> prompts = new ArrayList<>();
     /** The prompts a screen prompt edited, but those the conversation sent, and its moved card: never deleted. */
     private final Set<MessageRef> kept = new LinkedHashSet<>();
+    /** The message recorded last for each asked parameter, by its name. */
+    private final Map<String, Message> shown = new HashMap<>();
+    /** The answer each value message of a form shows. */
+    private final Map<MessageRef, String> values = new HashMap<>();
+    /** The messages a step deleted before the end, which the close does not delete again. */
+    private final Set<MessageRef> deleted = new LinkedHashSet<>();
+    /** The fields of the form the conversation shows, in template order; empty while it shows none. */
+    private List<AskedParameter> formFields = List.of();
     /** The message a screen prompt sent in place of the card; {@code null} while the card is the opening one. */
     private Message card;
     private ContextState state = ContextState.open;
@@ -271,6 +281,7 @@ public final class ConversationState implements CommandContext {
         refreshed.questionMessages.addAll(questionMessages);
         refreshed.prompts.addAll(prompts);
         refreshed.kept.addAll(kept);
+        refreshed.deleted.addAll(deleted);
         refreshed.card = card;
         refreshed.updates.addAll(updates);
         return refreshed.addUpdate(update);
@@ -286,6 +297,9 @@ public final class ConversationState implements CommandContext {
         var ref = refOf(message);
         if (ref != null) {
             recordPrompt(ref);
+            if (asking != null) {
+                shown.put(asking.name(), message);
+            }
         }
         return this;
     }
@@ -336,6 +350,52 @@ public final class ConversationState implements CommandContext {
     /** Whether the message is left in the chat when the conversation ends. */
     public boolean isKept(MessageRef ref) {
         return kept.contains(ref);
+    }
+
+    /** The message that shows the parameter {@code name}: the one recorded last while it was asked. */
+    public Optional<Message> shownMessage(String name) {
+        return Optional.ofNullable(shown.get(name));
+    }
+
+    /** The answer the value message {@code ref} shows; empty for a prompt. */
+    public Optional<String> shownValue(MessageRef ref) {
+        return Optional.ofNullable(values.get(ref));
+    }
+
+    /** The message {@code ref} shows a form field's {@code answer}. */
+    public ConversationState showsValue(MessageRef ref, String answer) {
+        values.put(ref, answer);
+        return this;
+    }
+
+    /** The message {@code ref} shows a field's prompt. */
+    public ConversationState showsPrompt(MessageRef ref) {
+        values.remove(ref);
+        return this;
+    }
+
+    /** The fields of the form the step shows, in template order; empty when it shows none. */
+    public ConversationState showsForm(List<AskedParameter> fields) {
+        formFields = List.copyOf(fields);
+        return this;
+    }
+
+    public List<AskedParameter> getFormFields() {
+        return formFields;
+    }
+
+    /** The step deleted {@code ref}: it shows and asks nothing any more, and the close does not delete it again. */
+    public ConversationState markDeleted(MessageRef ref) {
+        questionMessages.removeIf(question -> ref.equals(refOf(question)));
+        prompts.removeIf(prompt -> prompt.ref().equals(ref));
+        shown.values().removeIf(message -> ref.equals(refOf(message)));
+        values.remove(ref);
+        deleted.add(ref);
+        return this;
+    }
+
+    public boolean isDeleted(MessageRef ref) {
+        return deleted.contains(ref);
     }
 
     public List<Message> getQuestionMessages() {

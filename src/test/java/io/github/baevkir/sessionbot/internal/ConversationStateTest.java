@@ -479,4 +479,65 @@ class ConversationStateTest {
             assertThat(conversation.getAnswers()).containsExactly("a", "x");
         }
     }
+
+    @Nested
+    @DisplayName("the messages showing a form's fields")
+    class FormFields {
+
+        private static final long CHAT_ID = Fixtures.CHAT_ID;
+        private static final String CHAT = String.valueOf(CHAT_ID);
+
+        @Test
+        void aMessageRecordedWhileAskingAFieldShowsIt() {
+            var conversation = ConversationState.forCommand(Fixtures.commandWrapper("/task"));
+            conversation.asking(new AskedParameter("title", 0)).addQuestionMessage(Fixtures.message(CHAT_ID, 500, "Title?"));
+            conversation.addQuestionMessage(Fixtures.message(CHAT_ID, 500, "Title: milk"));
+
+            assertThat(conversation.shownMessage("title")).map(Message::getText).contains("Title: milk");
+            assertThat(conversation.shownMessage("due")).isEmpty();
+        }
+
+        @Test
+        void aValueIsKeptByItsMessageUntilItShowsThePromptAgain() {
+            var ref = MessageRef.chat(CHAT, 500);
+            var conversation = ConversationState.forCommand(Fixtures.commandWrapper("/task")).showsValue(ref, "dad");
+
+            assertThat(conversation.shownValue(ref)).contains("dad");
+            assertThat(conversation.showsPrompt(ref).shownValue(ref)).isEmpty();
+        }
+
+        @Test
+        void aDeletedMessageIsNoPromptAndShowsNothing() {
+            var conversation = ConversationState.forCommand(Fixtures.commandWrapper("/task"));
+            conversation.asking(new AskedParameter("title", 0)).addQuestionMessage(Fixtures.message(CHAT_ID, 500, "Title?"));
+            var ref = MessageRef.chat(CHAT, 500);
+            conversation.showsValue(ref, "milk");
+
+            conversation.markDeleted(ref);
+
+            assertThat(conversation.asked(ref)).isFalse();
+            assertThat(conversation.getQuestionMessages()).isEmpty();
+            assertThat(conversation.shownMessage("title")).isEmpty();
+            assertThat(conversation.shownValue(ref)).isEmpty();
+            assertThat(conversation.isDeleted(ref)).isTrue();
+        }
+
+        @Test
+        void aRefreshKeepsTheDeletedMessagesAndShowsTheFormAnew() {
+            var conversation = ConversationState.forCommand(Fixtures.commandWrapper("/task"));
+            conversation.showsForm(List.of(new AskedParameter("title", 0)))
+                .asking(new AskedParameter("title", 0))
+                .addQuestionMessage(Fixtures.message(CHAT_ID, 500, "Title?"));
+            conversation.showsValue(MessageRef.chat(CHAT, 500), "milk");
+            conversation.markDeleted(MessageRef.chat(CHAT, 400));
+
+            var refreshed = conversation.refresh(Fixtures.answerWrapper(2, 500, "#refreshContext"));
+
+            assertThat(refreshed.isDeleted(MessageRef.chat(CHAT, 400))).isTrue();
+            assertThat(refreshed.shownMessage("title")).isEmpty();
+            assertThat(refreshed.shownValue(MessageRef.chat(CHAT, 500))).isEmpty();
+            assertThat(refreshed.getFormFields()).isEmpty();
+            assertThat(conversation.getFormFields()).containsExactly(new AskedParameter("title", 0));
+        }
+    }
 }
