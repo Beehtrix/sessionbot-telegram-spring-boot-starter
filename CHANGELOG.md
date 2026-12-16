@@ -90,6 +90,13 @@
 - A template whose placeholder without `@Parameter` comes before an asked one no longer shifts the answer into the
   wrong slot.
 
+### Fixed
+
+- A bot started while Telegram is unreachable no longer fails the context and exits (#149): registration is retried
+  in the background, waiting 5 s and doubling up to `sessionbot.telegram.registration-max-backoff` (5 m), with one
+  WARN for the failure streak and one INFO once registered. A wrong token (401 or 404) still fails startup, and a
+  bot not yet registered is not unregistered at stop. The default menu is sent again once registration succeeds.
+
 ## 0.9.0 — 2026-12-12
 
 ### Added
