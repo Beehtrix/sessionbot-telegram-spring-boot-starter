@@ -151,6 +151,31 @@ class FormsTest {
     }
 
     @Test
+    void aSkippedOptionalChoiceIsNullOnceTheFormRuns() {
+        assertThat(run(Fixtures.commandWrapper("/sized"), tap(2, 1001, "#skip:0"), reply(3, 1002, "hi")))
+            .contains("send: sized:null/hi");
+    }
+
+    @Test
+    void aSkippedOptionalTextIsNullOnceTheFormRuns() {
+        assertThat(run(Fixtures.commandWrapper("/maybe"), tap(2, 1001, "#skip:0"), reply(3, 1002, "x")))
+            .contains("send: maybe:null/x");
+    }
+
+    @Test
+    void aTypedAnswerAfterLeavingTheFormGoesToTheBranchsQuestion() {
+        assertThat(run(Fixtures.commandWrapper("/mixed?new"), tap(2, 1001, "list#at:0"), typed(3, "abc")))
+            .contains("send: list:abc");
+    }
+
+    @Test
+    void aBooleanFieldShowsYesOrNo() {
+        assertThat(run(Fixtures.commandWrapper("/confirm"), tap(2, 1001, "true")))
+            .containsExactly("send: Please provide the field 'Urgent'.", "send: Please provide the field 'Note'.",
+                "edit 1001: Urgent: Yes | Change=#at:0");
+    }
+
+    @Test
     void skipInAFormSkipsItsOwnFieldOnly() {
         assertThat(run(Fixtures.commandWrapper("/maybe"), tap(2, 1002, "#skip:1")))
             .containsExactly("send: Please provide the field 'First'.", "send: Please provide the field 'Second'.",
@@ -305,7 +330,8 @@ class FormsTest {
         List<RegisteredCommand> commands = new ArrayList<>(List.of(
             command(new TaskCommand()), command(new PlainCommand()), command(new NoteCommand()),
             command(new FirstCommand()), command(new TwoFormsCommand()), command(new MaybeCommand()),
-            command(new ChoiceCommand())));
+            command(new ChoiceCommand()), command(new SizedCommand()), command(new MixedCommand()),
+            command(new ConfirmCommand())));
         try {
             commands.add(new MethodCommand(springContext.getBean(OnTaskCommands.class), "ontask",
                 List.of(OnTaskCommands.class.getMethod("create", NewTask.class, String.class)), springContext, true));
@@ -411,11 +437,11 @@ class FormsTest {
     }
 
     @Form
-    public record FirstHalf(@Parameter(displayName = "A") String a, @Parameter(displayName = "B") String b) {
+    public record FirstHalf(@Parameter(displayName = "A") String alpha, @Parameter(displayName = "B") String beta) {
     }
 
     @Form
-    public record SecondHalf(@Parameter(displayName = "C") String c, @Parameter(displayName = "D") String d) {
+    public record SecondHalf(@Parameter(displayName = "C") String gamma, @Parameter(displayName = "D") String delta) {
     }
 
     @Form
@@ -428,6 +454,16 @@ class FormsTest {
                          @Parameter(displayName = "Sure", rendering = @Rendering(options =
                              @RenderingOption(value = "y", displayValue = "{button.yes}"))) String sure,
                          @Parameter(displayName = "Note") String note) {
+    }
+
+    @Form
+    public record SizedNote(@Parameter(displayName = "Size", required = false) Size size,
+                            @Parameter(displayName = "Note") String note) {
+    }
+
+    @Form
+    public record Confirmation(@Parameter(displayName = "Urgent") Boolean urgent,
+                               @Parameter(displayName = "Note") String note) {
     }
 
     @Form
@@ -490,9 +526,9 @@ class FormsTest {
     @BotCommand(value = "two", description = "Two")
     public static class TwoFormsCommand {
 
-        @CommandMethod(arguments = "{a}&{b}&{c}&{d}")
+        @CommandMethod(arguments = "{alpha}&{beta}&{gamma}&{delta}")
         public SendMessage create(FirstHalf first, SecondHalf second, String chatId) {
-            return sent(chatId, "two:" + first.a() + second.d());
+            return sent(chatId, "two:" + first.alpha() + second.delta());
         }
     }
 
@@ -511,6 +547,38 @@ class FormsTest {
         @CommandMethod(arguments = "{size}&{sure}&{note}")
         public SendMessage create(Choice choice, String chatId) {
             return sent(chatId, "choice:" + choice.size());
+        }
+    }
+
+    @BotCommand(value = "sized", description = "Sized")
+    public static class SizedCommand {
+
+        @CommandMethod(arguments = "{size}&{note}")
+        public SendMessage create(SizedNote sized, String chatId) {
+            return sent(chatId, "sized:" + sized.size() + "/" + sized.note());
+        }
+    }
+
+    @BotCommand(value = "mixed", description = "Mixed")
+    public static class MixedCommand {
+
+        @CommandMethod(arguments = "new&{title}&{assignee}")
+        public SendMessage create(Pair pair, String chatId) {
+            return sent(chatId, "new:" + pair.title());
+        }
+
+        @CommandMethod(arguments = "list&{filter}")
+        public SendMessage list(@Parameter(value = "filter", displayName = "Filter") String filter, String chatId) {
+            return sent(chatId, "list:" + filter);
+        }
+    }
+
+    @BotCommand(value = "confirm", description = "Confirm")
+    public static class ConfirmCommand {
+
+        @CommandMethod(arguments = "{urgent}&{note}")
+        public SendMessage create(Confirmation confirmation, String chatId) {
+            return sent(chatId, "confirm:" + confirmation.urgent());
         }
     }
 

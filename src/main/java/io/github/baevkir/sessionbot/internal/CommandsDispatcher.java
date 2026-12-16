@@ -199,8 +199,14 @@ public class CommandsDispatcher {
                 log.debug("Asking '{}' of command '{}'", parameter.getName(), commandId);
                 var prompt = prompt(parameter, index, context,
                     labels().missingParameter(context, escapedDisplayName(parameter, context)));
-                invocationResult.invocationArgument = methodDescriptor.getForms().isEmpty() ? prompt
-                    : Flux.concat(formStep.values(context, methodDescriptor), Flux.defer(() -> {
+                if (methodDescriptor.getForms().isEmpty()) {
+                    // a form another method of the command showed is not this step's
+                    context.showsForm(List.of());
+                    invocationResult.invocationArgument = prompt;
+                    return invocationResult;
+                }
+                invocationResult.invocationArgument = Flux.concat(formStep.values(context, methodDescriptor),
+                    Flux.defer(() -> {
                         context.asking(asked);
                         return prompt;
                     }));
@@ -332,6 +338,11 @@ public class CommandsDispatcher {
             return formStep.reask(context, rejected.method(), rejected.parameter(), text);
         }
         return prompt(rejected.parameter(), rejected.index(), context, text);
+    }
+
+    /** The parameter's display name in the viewer's language, HTML-escaped, as its prompt names it. */
+    static String escapedDisplayName(ParameterDescriptor parameter, CommandContext context, BotLabels labels) {
+        return TelegramHtml.escape(labels.resolve(parameter.getDisplayName(), context));
     }
 
     private static MethodMatcher checked(String commandId, MethodMatcher methodMatcher) {
@@ -604,8 +615,8 @@ public class CommandsDispatcher {
     }
 
     /**
-     * Whether an earlier update skipped the optional form field: its empty answer stays, though a type such as
-     * {@code LocalDate} converts it to no value.
+     * Whether an earlier update skipped the optional form field: its empty answer stays and is no value, whatever its
+     * type would convert it to.
      */
     private static boolean skippedField(List<String> answers, MethodDescriptor methodDescriptor,
                                         ParameterDescriptor parameter) {
@@ -628,6 +639,9 @@ public class CommandsDispatcher {
             argumentIndex,
             () -> String.format("Placeholder %s is not defined in %s", parameter.getName(), methodDescriptor.getArguments())
         );
+        if (skippedField(answers, methodDescriptor, parameter)) {
+            return Optional.empty();
+        }
         if (argumentIndex < answers.size()) {
             return Optional.ofNullable(answers.get(argumentIndex))
                 .map(answer -> {
@@ -694,11 +708,6 @@ public class CommandsDispatcher {
 
     private String escapedDisplayName(ParameterDescriptor parameter, CommandContext context) {
         return escapedDisplayName(parameter, context, labels());
-    }
-
-    /** The parameter's display name in the viewer's language, HTML-escaped, as its prompt names it. */
-    static String escapedDisplayName(ParameterDescriptor parameter, CommandContext context, BotLabels labels) {
-        return TelegramHtml.escape(labels.resolve(parameter.getDisplayName(), context));
     }
 
     private BotLabels labels() {

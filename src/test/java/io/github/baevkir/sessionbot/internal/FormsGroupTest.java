@@ -21,8 +21,10 @@ import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteEphemer
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+import org.telegram.telegrambots.meta.api.objects.ApiResponse;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ForceReplyKeyboard;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -33,9 +35,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
@@ -62,6 +69,10 @@ class FormsGroupTest {
     private final AtomicInteger nextMessageId = new AtomicInteger(500);
     private final AtomicInteger nextEphemeralId = new AtomicInteger(900);
     private final List<PartialBotApiMethod<?>> calls = Collections.synchronizedList(new ArrayList<>());
+    private final Map<String, Integer> sendsByText = new ConcurrentHashMap<>();
+    private final Map<String, Integer> refusedSends = new ConcurrentHashMap<>();
+    private final Set<PartialBotApiMethod<?>> refusedCalls = Collections.synchronizedSet(
+        Collections.newSetFromMap(new IdentityHashMap<>()));
     private AnnotationConfigApplicationContext springContext;
     private TelegramClient telegramClient;
 
@@ -92,6 +103,31 @@ class FormsGroupTest {
             wrap(groupTapUpdate(3, 503, alice(), "#at:0"))))
             .containsExactly(TITLE, ASSIGNEE, DUE, "send: Title: Buy milk | Change=#at:0", "delete 500",
                 TITLE, "delete 503", "delete 501", "delete 502", "delete 504");
+    }
+
+    @Test
+    void aRefusedValueSendIsSentAgainNotEdited() {
+        refuse("Title: Buy milk", 1);
+
+        assertThat(run(wrap(groupMessageUpdate(1, 100, alice(), "/task")),
+            wrap(groupReplyUpdate(2, 101, alice(), "Buy milk", 500)),
+            wrap(groupTapUpdate(3, 501, alice(), "dad"))))
+            .containsExactly(TITLE, ASSIGNEE, DUE, "send: Title: Buy milk | Change=#at:0 [refused]",
+                "send: Title: Buy milk | Change=#at:0", "delete 500", "edit 501: Assignee: Dad | Change=#at:1",
+                "delete 501", "delete 502", "delete 503");
+    }
+
+    @Test
+    void aRefusedPromptAfterChangeIsSentAgain() {
+        refuse("Please provide the field 'Title'.", 2);
+
+        assertThat(run(wrap(groupMessageUpdate(1, 100, alice(), "/task")),
+            wrap(groupReplyUpdate(2, 101, alice(), "Buy milk", 500)),
+            wrap(groupTapUpdate(3, 503, alice(), "#at:0")),
+            wrap(groupTapUpdate(4, 501, alice(), "dad"))))
+            .containsExactly(TITLE, ASSIGNEE, DUE, "send: Title: Buy milk | Change=#at:0", "delete 500",
+                TITLE + " [refused]", TITLE, "delete 503", "edit 501: Assignee: Dad | Change=#at:1",
+                "delete 501", "delete 502", "delete 504");
     }
 
     @Test
@@ -129,7 +165,9 @@ class FormsGroupTest {
         handler().handleUpdates(Flux.just(updates)).collectList().block(Duration.ofSeconds(5));
         synchronized (calls) {
             return calls.stream()
-                .map(FormsGroupTest::describe)
+                .map(call -> Optional.ofNullable(describe(call))
+                    .map(described -> refusedCalls.contains(call) ? described + " [refused]" : described)
+                    .orElse(null))
                 .filter(Objects::nonNull)
                 .toList();
         }
@@ -152,10 +190,24 @@ class FormsGroupTest {
             List.of(), List.of(), labels, Duration.ofMinutes(30), clock);
     }
 
-    /** Telegram's answer: a sent or edited message carrying its inline keyboard, {@code true} for anything else. */
-    private Serializable answer(BotApiMethod<?> method) {
+    /** Telegram refuses the {@code occurrence}-th send of {@code text}, as when the group's rate limit is reached. */
+    private void refuse(String text, int occurrence) {
+        refusedSends.put(text, occurrence);
+    }
+
+    /**
+     * Telegram's answer: a sent or edited message carrying its inline keyboard, {@code true} for anything else, or the
+     * refusal of a send {@link #refuse} names.
+     */
+    private Serializable answer(BotApiMethod<?> method) throws TelegramApiRequestException {
         calls.add(method);
         if (method instanceof SendMessage send) {
+            var occurrence = sendsByText.merge(send.getText(), 1, Integer::sum);
+            if (occurrence.equals(refusedSends.get(send.getText()))) {
+                refusedCalls.add(send);
+                throw new TelegramApiRequestException("Error executing", ApiResponse.builder()
+                    .ok(false).errorCode(429).errorDescription("Too Many Requests: retry after 5").build());
+            }
             var parameters = send.getEphemeralMessageParameters();
             var message = parameters == null
                 ? Fixtures.groupMessage(nextMessageId.getAndIncrement(), Fixtures.bot(), send.getText())

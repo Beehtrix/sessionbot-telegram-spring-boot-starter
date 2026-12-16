@@ -113,7 +113,7 @@ final class FormStep {
                 .replyMarkup(keyboard)
                 .build();
             return Flux.<PartialBotApiMethod<?>>just(send).concatWith(Flux.defer(() -> {
-                var shown = shownRef(conversation, field);
+                var shown = recordedSince(conversation, field, Optional.of(message));
                 shown.ifPresent(ref -> conversation.showsValue(ref, answer));
                 return superseded(conversation, previous, shown);
             }));
@@ -122,11 +122,12 @@ final class FormStep {
 
     /** Asks the field through its renderer; a new message deletes the one that showed the field before. */
     private Flux<PartialBotApiMethod<?>> showPrompt(ConversationState conversation, Field field, String text) {
-        var previous = shownRef(conversation, field);
+        var before = conversation.shownMessage(field.name());
+        var previous = before.map(ConversationState::refOf);
         conversation.asking(field.asked());
         return Flux.<PartialBotApiMethod<?>>from(prompter.prompt(field.parameter(), field.position(), conversation, text))
             .concatWith(Flux.defer(() -> {
-                var shown = shownRef(conversation, field);
+                var shown = recordedSince(conversation, field, before);
                 shown.ifPresent(conversation::showsPrompt);
                 return superseded(conversation, previous, shown);
             }));
@@ -185,8 +186,15 @@ final class FormStep {
         return message.hasText() && (message.getReplyMarkup() != null || !conversation.inGroup());
     }
 
-    private static Optional<MessageRef> shownRef(ConversationState conversation, Field field) {
-        return conversation.shownMessage(field.name()).map(ConversationState::refOf);
+    /**
+     * The message recorded for the field since {@code before} showed it, sent or edited; empty when Telegram refused
+     * the call, so the old message keeps what it shows and a later step tries again.
+     */
+    private static Optional<MessageRef> recordedSince(ConversationState conversation, Field field,
+                                                      Optional<Message> before) {
+        return conversation.shownMessage(field.name())
+            .filter(message -> before.filter(old -> old == message).isEmpty())
+            .map(ConversationState::refOf);
     }
 
     private static String answerAt(ConversationState conversation, int position) {
