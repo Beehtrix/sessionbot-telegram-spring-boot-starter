@@ -6,6 +6,7 @@ import io.github.baevkir.sessionbot.annotation.CallbackAction;
 import io.github.baevkir.sessionbot.annotation.CommandFallback;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
 import io.github.baevkir.sessionbot.annotation.OnCallback;
+import io.github.baevkir.sessionbot.annotation.OnCommand;
 import io.github.baevkir.sessionbot.annotation.Parameter;
 import io.github.baevkir.sessionbot.annotation.Rendering;
 import io.github.baevkir.sessionbot.annotation.RenderingOption;
@@ -58,6 +59,12 @@ class OfflineCommandChecksTest {
     void aBadTemplateFails() {
         offline.withBean(UnplacedCommand.class)
             .run(context -> assertFails(context, "Command 'unplaced', method buy", "product"));
+    }
+
+    @DisplayName("an @OnCommand template without a @Parameter's placeholder fails offline as online")
+    @Test
+    void aBadOnCommandTemplateFailsWithoutAToken() {
+        offline.withBean(UnplacedOnCommand.class).run(context -> assertFails(context, "{product}"));
     }
 
     @DisplayName("two commands with one identifier fail offline")
@@ -187,6 +194,14 @@ class OfflineCommandChecksTest {
 
     private static SendMessage reply(String text) {
         return SendMessage.builder().chatId("42").text(text).build();
+    }
+
+    public static class UnplacedOnCommand {
+
+        @OnCommand(value = "x", description = "X", arguments = "buy")
+        public SendMessage buy(@Parameter("product") String product) {
+            return reply(product);
+        }
     }
 
     @BotCommand(value = "order", description = "Order")

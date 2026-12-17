@@ -13,13 +13,11 @@ import java.lang.reflect.Method;
 import java.util.List;
 
 /**
- * The {@code @OnCommand} methods of one bean that share a name, as one command. More answers than the most
- * {@code @Parameter}s any of them takes come from a typed command or a button made for an older command, so they
- * are all dropped and the command starts afresh.
+ * The {@code @OnCommand} methods of one bean that share a name, as one command. Answers no template matches come from
+ * a typed command or a button made for an older command, so they are all dropped and the command starts afresh.
  */
 public class MethodCommand extends DispatcherBotCommand {
     private final String origin;
-    private final int mostParameters;
 
     /**
      * {@code methods} are the bean class's own {@code @OnCommand(name)} methods; they are invoked through
@@ -31,12 +29,12 @@ public class MethodCommand extends DispatcherBotCommand {
             resolveBeans);
         this.origin = ClassUtils.getUserClass(AopUtils.getTargetClass(bean)).getSimpleName() + "."
             + methods.getFirst().getName() + " (@OnCommand /" + name + ")";
-        this.mostParameters = methods.stream().mapToInt(MethodCommand::parameterCount).max().orElse(0);
     }
 
     @Override
     public Publisher<? extends PartialBotApiMethod<?>> process(ConversationState conversation) {
-        if (conversation.getCommittedAnswers().size() > mostParameters) {
+        var committed = conversation.getCommittedAnswers();
+        if (!committed.isEmpty() && !dispatcher().matches(committed)) {
             conversation.clearAnswers();
         }
         return super.process(conversation);
@@ -65,9 +63,5 @@ public class MethodCommand extends DispatcherBotCommand {
         var first = declarations.getFirst();
         return CommandsDispatcher.forCommand(bean, name, description, first.hidden(), first.ephemeral(), methods,
             applicationContext, resolveBeans);
-    }
-
-    private static int parameterCount(Method method) {
-        return AnswerParameters.count(method);
     }
 }

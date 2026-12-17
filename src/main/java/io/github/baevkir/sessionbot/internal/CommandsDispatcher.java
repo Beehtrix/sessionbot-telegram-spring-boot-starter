@@ -109,7 +109,7 @@ public class CommandsDispatcher {
                                                 boolean ephemeral, List<Method> methods,
                                                 ApplicationContext applicationContext, boolean resolveBeans) {
         return new CommandsDispatcher(bean, name, description, hidden, ephemeral,
-            checked(name, MethodMatcher.forCommand(bean, methods)), null, applicationContext, resolveBeans);
+            checked(name, MethodMatcher.forCommand(bean, name, methods)), null, applicationContext, resolveBeans);
     }
 
     public InvocationResult invoke(ConversationState context) {
@@ -308,6 +308,11 @@ public class CommandsDispatcher {
             && fits(conversation.getCommittedAnswers(), skip.getAsInt(), List.of(""))) {
             conversation.write(skip.getAsInt(), List.of(""));
         }
+    }
+
+    /** Whether a template matches the answers, the fallback aside. */
+    public boolean matches(List<String> answers) {
+        return methodMatcher.matching(answers).isPresent();
     }
 
     /**

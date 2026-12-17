@@ -88,18 +88,21 @@ final class OnCommandChecks {
             });
     }
 
+    /** Methods without a template are told apart by their number of {@code @Parameter}s. */
     private static void checkParameterCounts(Class<?> beanType, String name, List<Method> methods) {
         var byCount = new HashMap<Long, Method>();
-        methods.forEach(method -> {
-            var count = (long) AnswerParameters.count(method);
-            var other = byCount.putIfAbsent(count, method);
-            if (other != null) {
-                throw new IllegalStateException(beanType.getSimpleName() + "." + other.getName() + " and "
-                    + beanType.getSimpleName() + "." + method.getName() + " (@OnCommand /" + name + ") both take "
-                    + count + " @Parameter(s); the methods of one command are told apart by their number of "
-                    + "@Parameters");
-            }
-        });
+        methods.stream()
+            .filter(method -> !StringUtils.hasText(MethodCommand.declaration(method).arguments()))
+            .forEach(method -> {
+                var count = (long) AnswerParameters.count(method);
+                var other = byCount.putIfAbsent(count, method);
+                if (other != null) {
+                    throw new IllegalStateException(beanType.getSimpleName() + "." + other.getName() + " and "
+                        + beanType.getSimpleName() + "." + method.getName() + " (@OnCommand /" + name + ") both take "
+                        + count + " @Parameter(s); the methods of one command without a template are told apart by "
+                        + "their number of @Parameters");
+                }
+            });
     }
 
     private static void checkAgreement(Class<?> beanType, String name, List<Method> methods,

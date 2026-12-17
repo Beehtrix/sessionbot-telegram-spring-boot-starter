@@ -2,6 +2,13 @@
 
 ## 0.11.0 — unreleased
 
+### Added
+
+- `@OnCommand(arguments = …)` takes a template in `@CommandMethod`'s syntax (#144), so a command's methods can be
+  branches picked by a literal (`buy&{product}`, `deliver`). A method without it keeps the template made from its
+  `@Parameter`s, and only those methods must differ in their number of `@Parameter`s. Answers no template matches
+  start the command afresh.
+
 ### Fixed
 
 - A skipped optional parameter stays skipped and `null` once a later answer comes, whatever its type (#160). A date

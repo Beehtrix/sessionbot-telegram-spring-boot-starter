@@ -8,8 +8,7 @@ import java.lang.annotation.Target;
 
 /**
  * Marks a bean method as a command. It takes what a {@code @CommandMethod} can, its {@link Parameter}s asked in
- * declaration order. The methods of one bean that share a name are one command, told apart by their number of
- * {@code @Parameter}s.
+ * template order. The methods of one bean that share a name are one command, matched by their templates.
  */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)
@@ -29,4 +28,10 @@ public @interface OnCommand {
      * and its conversation stays private to its member.
      */
     boolean ephemeral() default false;
+
+    /**
+     * The template, in {@code @CommandMethod}'s syntax: literals and {@code {placeholder}}s joined by {@code &}.
+     * Empty: one placeholder per {@code @Parameter}, in declaration order.
+     */
+    String arguments() default "";
 }

@@ -90,6 +90,10 @@ public class DispatcherBotCommand implements RegisteredCommand {
         return guards;
     }
 
+    protected CommandsDispatcher dispatcher() {
+        return commandsDispatcher;
+    }
+
     private Publisher<? extends PartialBotApiMethod<?>> reask(ConversationState commandContext,
                                                               CommandsDispatcher.RejectedAnswer rejected) {
         commandContext.clearAnswer(rejected.index())

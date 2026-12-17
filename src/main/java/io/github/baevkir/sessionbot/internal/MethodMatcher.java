@@ -59,14 +59,23 @@ public class MethodMatcher {
     }
 
     /**
-     * The {@code @OnCommand} methods of one command: each one's template is a placeholder for each of its
-     * {@code @Parameter}s in declaration order. No two may take the same number of them.
+     * The {@code @OnCommand} methods of one command: each one's template is its {@code arguments}, else a placeholder
+     * for each of its {@code @Parameter}s in declaration order. Fails on two methods with one template.
      */
-    public static MethodMatcher forCommand(Object bean, List<Method> methods) {
+    public static MethodMatcher forCommand(Object bean, String name, List<Method> methods) {
         var descriptors = new LinkedHashMap<String, MethodDescriptor>();
         methods.forEach(method -> {
-            var descriptor = generated(bean, method, 0);
-            descriptors.put(descriptor.getArguments(), descriptor);
+            var arguments = MethodCommand.declaration(method).arguments();
+            var descriptor = StringUtils.hasText(arguments)
+                ? describe(bean, method, arguments)
+                : generated(bean, method, 0);
+            var other = descriptors.putIfAbsent(descriptor.getArguments(), descriptor);
+            if (other != null) {
+                var beanType = ClassUtils.getUserClass(AopUtils.getTargetClass(bean)).getSimpleName();
+                throw new IllegalStateException(beanType + "." + other.getMethod().getName() + " and " + beanType + "."
+                    + method.getName() + " (@OnCommand /" + name + ") both have the template '"
+                    + descriptor.getArguments() + "'; give each method its own");
+            }
         });
         return new MethodMatcher(descriptors, null);
     }
