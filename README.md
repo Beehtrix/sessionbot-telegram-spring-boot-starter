@@ -131,6 +131,9 @@ state lives in a per-chat `CommandContext`, held in memory only: it does **not**
 restart, and an idle chat's context is evicted after `sessionbot.telegram.chat-idle-ttl`. A bot that
 needs durable multi-step state keeps it in its own storage.
 
+An optional parameter (`@Parameter(required = false)`) is asked with a Skip button. Once skipped it is `null`, on
+that step and every later one, and it is not asked again.
+
 Templates are checked when the bot starts. A `@Parameter` with no placeholder of its name, or two methods of one
 command that match the same answers equally (`{a}&{b}` and `{c}&{d}`, or `x&{a}` and `{b}&y`, which both match
 `x&y`), fails startup, naming the command and the method. A placeholder with no `@Parameter` is a slot the method

@@ -576,7 +576,7 @@ public class CommandsDispatcher {
         return methodDescriptor.getAnswerParameters().stream()
             .filter(parameter -> getArgument(answers, methodDescriptor, parameter).isEmpty()
                 && !skipped(context, methodDescriptor, parameter)
-                && !skippedField(answers, methodDescriptor, parameter))
+                && !skippedEarlier(answers, methodDescriptor, parameter))
             .min(Comparator.<ParameterDescriptor>comparingInt(parameter -> askingOrder(methodDescriptor, parameter))
                 .thenComparingInt(parameter -> methodDescriptor.getPlaceholderIndexes().get(parameter.getName())));
     }
@@ -615,14 +615,13 @@ public class CommandsDispatcher {
     }
 
     /**
-     * Whether an earlier update skipped the optional form field: its empty answer stays and is no value, whatever its
+     * Whether an earlier update skipped the optional parameter: its empty answer stays and is no value, whatever its
      * type would convert it to.
      */
-    private static boolean skippedField(List<String> answers, MethodDescriptor methodDescriptor,
-                                        ParameterDescriptor parameter) {
+    private static boolean skippedEarlier(List<String> answers, MethodDescriptor methodDescriptor,
+                                          ParameterDescriptor parameter) {
         var index = methodDescriptor.getPlaceholderIndexes().get(parameter.getName());
-        return !parameter.isRequired() && methodDescriptor.formOf(parameter).isPresent()
-            && index < answers.size() && "".equals(answers.get(index));
+        return !parameter.isRequired() && index < answers.size() && "".equals(answers.get(index));
     }
 
     /** The record of its components' answers, a skipped one null; its constructor's exception is the command's. */
@@ -639,7 +638,7 @@ public class CommandsDispatcher {
             argumentIndex,
             () -> String.format("Placeholder %s is not defined in %s", parameter.getName(), methodDescriptor.getArguments())
         );
-        if (skippedField(answers, methodDescriptor, parameter)) {
+        if (skippedEarlier(answers, methodDescriptor, parameter)) {
             return Optional.empty();
         }
         if (argumentIndex < answers.size()) {

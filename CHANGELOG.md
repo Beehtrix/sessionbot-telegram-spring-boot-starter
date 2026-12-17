@@ -2,6 +2,13 @@
 
 ## 0.11.0 — unreleased
 
+### Fixed
+
+- A skipped optional parameter stays skipped and `null` once a later answer comes, whatever its type (#160). A date
+  or a number was asked again, an enum failed the command, and a `String` was `""` instead of `null`, as it already
+  was on the Skip step itself. An empty answer to an optional parameter, from a button or a typed `/cmd?&x`, counts
+  as skipped too.
+
 ## 0.10.0 — 2026-12-17
 
 ### Added
