@@ -19,13 +19,19 @@ import java.util.List;
 public class MethodCommand extends DispatcherBotCommand {
     private final String origin;
 
-    /**
-     * {@code methods} are the bean class's own {@code @OnCommand(name)} methods; they are invoked through
-     * {@code bean}, so its proxies apply.
-     */
     public MethodCommand(Object bean, String name, List<Method> methods, ApplicationContext applicationContext,
                          boolean resolveBeans) {
-        super(bean, dispatcher(bean, name, methods, applicationContext, resolveBeans), applicationContext,
+        this(bean, name, methods, null, applicationContext, resolveBeans);
+    }
+
+    /**
+     * {@code methods} are the bean class's own {@code @OnCommand(name)} methods and {@code fallback} its
+     * {@code @CommandFallback(name)}, {@code null} when it has none; they are invoked through {@code bean}, so its
+     * proxies apply.
+     */
+    public MethodCommand(Object bean, String name, List<Method> methods, Method fallback,
+                         ApplicationContext applicationContext, boolean resolveBeans) {
+        super(bean, dispatcher(bean, name, methods, fallback, applicationContext, resolveBeans), applicationContext,
             resolveBeans);
         this.origin = ClassUtils.getUserClass(AopUtils.getTargetClass(bean)).getSimpleName() + "."
             + methods.getFirst().getName() + " (@OnCommand /" + name + ")";
@@ -34,7 +40,7 @@ public class MethodCommand extends DispatcherBotCommand {
     @Override
     public Publisher<? extends PartialBotApiMethod<?>> process(ConversationState conversation) {
         var committed = conversation.getCommittedAnswers();
-        if (!committed.isEmpty() && !dispatcher().matches(committed)) {
+        if (!committed.isEmpty() && !dispatcher().hasFallback() && !dispatcher().matches(committed)) {
             conversation.clearAnswers();
         }
         return super.process(conversation);
@@ -50,7 +56,7 @@ public class MethodCommand extends DispatcherBotCommand {
         return AnnotatedElementUtils.findMergedAnnotation(method, OnCommand.class);
     }
 
-    private static CommandsDispatcher dispatcher(Object bean, String name, List<Method> methods,
+    private static CommandsDispatcher dispatcher(Object bean, String name, List<Method> methods, Method fallback,
                                                  ApplicationContext applicationContext, boolean resolveBeans) {
         // before the dispatcher, whose matcher cannot hold two methods with one number of @Parameters
         OnCommandChecks.check(ClassUtils.getUserClass(AopUtils.getTargetClass(bean)), name, methods);
@@ -62,6 +68,6 @@ public class MethodCommand extends DispatcherBotCommand {
             .orElse("");
         var first = declarations.getFirst();
         return CommandsDispatcher.forCommand(bean, name, description, first.hidden(), first.ephemeral(), methods,
-            applicationContext, resolveBeans);
+            fallback, applicationContext, resolveBeans);
     }
 }

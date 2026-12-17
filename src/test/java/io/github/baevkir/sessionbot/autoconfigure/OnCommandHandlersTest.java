@@ -1,8 +1,11 @@
 package io.github.baevkir.sessionbot.autoconfigure;
 
 import io.github.baevkir.sessionbot.AuthInterceptor;
+import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.annotation.BotCommand;
+import io.github.baevkir.sessionbot.annotation.CommandFallback;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
+import io.github.baevkir.sessionbot.annotation.OnCallback;
 import io.github.baevkir.sessionbot.annotation.OnCommand;
 import io.github.baevkir.sessionbot.annotation.Parameter;
 import io.github.baevkir.sessionbot.fixtures.BoardActions;
@@ -36,6 +39,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.CHAT_ID;
+import static io.github.baevkir.sessionbot.fixtures.Fixtures.buttonCommandWrapper;
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.commandWrapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
@@ -186,6 +190,64 @@ class OnCommandHandlersTest {
             verify(context.getBean(TelegramClient.class)).execute(sent.capture());
             assertThat(sent.getValue().getCommands()).extracting(command -> command.getCommand())
                 .containsExactly("help", "today", "train", "start", "count", "plan");
+        });
+    }
+
+    @Test
+    void aNamedFallbackIsFoundOnTheBean() {
+        activeRunner.withBean(OrderWithFallback.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            var command = context.getBean(CommandsFactory.class).getCommand("order");
+            var conversation = ConversationState.forCommand(buttonCommandWrapper("/order?sell&x"));
+            assertThat(texts(Flux.from(command.process(conversation)))).containsExactly("stale:sell&x");
+        });
+    }
+
+    @Test
+    void aNamedFallbackRunsThroughTheProxy() {
+        var adviceCalls = new AtomicInteger();
+        activeRunner.withBean("orderWithFallback", OrderWithFallback.class,
+                () -> (OrderWithFallback) proxied(new OrderWithFallback(), adviceCalls))
+            .run(context -> {
+                assertThat(context).hasNotFailed();
+                var command = context.getBean(CommandsFactory.class).getCommand("order");
+                var conversation = ConversationState.forCommand(buttonCommandWrapper("/order?sell&x"));
+                assertThat(texts(Flux.from(command.process(conversation)))).containsExactly("stale:sell&x");
+                assertThat(adviceCalls).hasValue(1);
+            });
+    }
+
+    @Test
+    void aFallbackNamingNoCommandOfItsBeanFails() {
+        activeRunner.withBean(MisnamedFallback.class).run(context -> assertFails(context,
+            "(@CommandFallback /orders)", "its bean declares no @OnCommand /orders"));
+    }
+
+    @Test
+    void twoFallbacksForOneCommandFail() {
+        activeRunner.withBean(TwoFallbacks.class)
+            .run(context -> assertFails(context, "are both the @CommandFallback of /order"));
+    }
+
+    @Test
+    void aNamelessFallbackOnACommandMethodBeanFails() {
+        activeRunner.withBean(NamelessFallback.class)
+            .run(context -> assertFails(context, "name the @OnCommand it falls back for"));
+    }
+
+    @Test
+    void aFallbackThatIsAlsoAnOnCallbackFails() {
+        activeRunner.withBean(FallbackAndCallback.class).run(context -> assertFails(context,
+            "(@CommandFallback /order)", "it is also a @OnCallback"));
+    }
+
+    @Test
+    void aBotCommandMayNameItsOwnFallback() {
+        activeRunner.withBean(LegacyCommand.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            var command = context.getBean(CommandsFactory.class).getCommand("legacy");
+            var conversation = ConversationState.forCommand(buttonCommandWrapper("/legacy?old"));
+            assertThat(texts(Flux.from(command.process(conversation)))).containsExactly("stale");
         });
     }
 
@@ -348,6 +410,91 @@ class OnCommandHandlersTest {
         @OnCommand(value = "sb", description = "Sb")
         public SendMessage sb() {
             return reply("sb");
+        }
+    }
+
+    public static class OrderWithFallback {
+
+        @OnCommand(value = "order", description = "Orders", arguments = "buy&{product}")
+        public SendMessage buy(@Parameter("product") String product) {
+            return reply("buy:" + product);
+        }
+
+        @CommandFallback("order")
+        public SendMessage stale(CommandContext context) {
+            return reply("stale:" + String.join("&", context.getAnswers()));
+        }
+    }
+
+    public static class MisnamedFallback {
+
+        @OnCommand(value = "order", description = "Orders")
+        public SendMessage order() {
+            return reply("order");
+        }
+
+        @CommandFallback("orders")
+        public SendMessage stale() {
+            return reply("stale");
+        }
+    }
+
+    public static class TwoFallbacks {
+
+        @OnCommand(value = "order", description = "Orders")
+        public SendMessage order() {
+            return reply("order");
+        }
+
+        @CommandFallback("order")
+        public SendMessage first() {
+            return reply("first");
+        }
+
+        @CommandFallback("order")
+        public SendMessage second() {
+            return reply("second");
+        }
+    }
+
+    public static class NamelessFallback {
+
+        @OnCommand(value = "order", description = "Orders")
+        public SendMessage order() {
+            return reply("order");
+        }
+
+        @CommandFallback
+        public SendMessage stale() {
+            return reply("stale");
+        }
+    }
+
+    public static class FallbackAndCallback {
+
+        @OnCommand(value = "order", description = "Orders")
+        public SendMessage order() {
+            return reply("order");
+        }
+
+        @CommandFallback("order")
+        @OnCallback
+        public SendMessage stale() {
+            return reply("stale");
+        }
+    }
+
+    @BotCommand(value = "legacy", description = "Legacy")
+    public static class LegacyCommand {
+
+        @CommandMethod(arguments = "go")
+        public SendMessage go() {
+            return reply("go");
+        }
+
+        @CommandFallback("legacy")
+        public SendMessage stale() {
+            return reply("stale");
         }
     }
 

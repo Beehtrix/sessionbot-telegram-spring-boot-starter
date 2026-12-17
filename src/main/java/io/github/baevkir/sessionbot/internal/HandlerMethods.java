@@ -1,6 +1,8 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.annotation.BotCommand;
 import io.github.baevkir.sessionbot.annotation.CallbackAction;
+import io.github.baevkir.sessionbot.annotation.CommandFallback;
 import io.github.baevkir.sessionbot.annotation.OnCallback;
 import io.github.baevkir.sessionbot.annotation.OnCommand;
 import lombok.extern.slf4j.Slf4j;
@@ -66,8 +68,8 @@ public class HandlerMethods implements SmartInitializingSingleton {
                 continue;
             }
             var beanType = AutoProxyUtils.determineTargetClass(beanFactory, beanName);
-            if (beanType == null
-                || !AnnotationUtils.isCandidateClass(beanType, List.of(OnCommand.class, OnCallback.class))) {
+            if (beanType == null || !AnnotationUtils.isCandidateClass(beanType,
+                List.of(OnCommand.class, OnCallback.class, CommandFallback.class))) {
                 continue;
             }
             var commandMethods = MethodIntrospector.selectMethods(beanType,
@@ -75,13 +77,23 @@ public class HandlerMethods implements SmartInitializingSingleton {
             var actionMethods = MethodIntrospector.selectMethods(beanType,
                 (MethodIntrospector.MetadataLookup<OnCallback>)
                     method -> AnnotatedElementUtils.findMergedAnnotation(method, OnCallback.class));
+            var fallbackMethods = MethodIntrospector.selectMethods(beanType,
+                (MethodIntrospector.MetadataLookup<CommandFallback>)
+                    method -> AnnotatedElementUtils.findMergedAnnotation(method, CommandFallback.class));
+            if (commandMethods.isEmpty() && actionMethods.isEmpty() && fallbackMethods.isEmpty()) {
+                continue;
+            }
+            var userType = ClassUtils.getUserClass(beanType);
+            var commandsByName = byName(userType, commandMethods);
+            var fallbacks = OnCommandChecks.fallbacks(userType, commandsByName.keySet(), fallbackMethods.keySet(),
+                botCommandName(userType));
             if (commandMethods.isEmpty() && actionMethods.isEmpty()) {
                 continue;
             }
             var bean = beanFactory.getBean(beanName);
-            var userType = ClassUtils.getUserClass(beanType);
-            byName(userType, commandMethods).forEach((name, methods) ->
-                commands.add(new MethodCommand(bean, name, methods, applicationContext, resolveBeans)));
+            commandsByName.forEach((name, methods) ->
+                commands.add(new MethodCommand(bean, name, methods, fallbacks.get(name), applicationContext,
+                    resolveBeans)));
             for (var method : actionMethods.keySet()) {
                 actions.add(action(bean, userType, method, handlers));
             }
@@ -108,6 +120,12 @@ public class HandlerMethods implements SmartInitializingSingleton {
             .sorted(Map.Entry.comparingByKey(declarationOrder))
             .collect(Collectors.groupingBy(entry -> entry.getValue().value(), LinkedHashMap::new,
                 Collectors.mapping(Map.Entry::getKey, Collectors.toList())));
+    }
+
+    /** The name of the {@code @BotCommand} the class is, {@code null} when it is none. */
+    private static String botCommandName(Class<?> userType) {
+        var botCommand = AnnotatedElementUtils.findMergedAnnotation(userType, BotCommand.class);
+        return botCommand == null ? null : botCommand.value();
     }
 
     private List<String> declaredMethodNames(Class<?> userType) {

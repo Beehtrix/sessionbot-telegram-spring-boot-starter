@@ -11,9 +11,13 @@ import org.springframework.util.StringUtils;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /** The startup checks of one {@code @OnCommand} command: its name, its methods, and what they declare. */
@@ -21,6 +25,8 @@ final class OnCommandChecks {
     private static final String RESERVED_CHARACTERS = "/@?&#:%";
     private static final List<Class<? extends Annotation>> OTHER_ROLES =
         List.of(CommandMethod.class, CommandFallback.class, OnCallback.class);
+    private static final List<Class<? extends Annotation>> FALLBACK_OTHER_ROLES =
+        List.of(OnCommand.class, CommandMethod.class, OnCallback.class);
 
     private OnCommandChecks() {
     }
@@ -43,6 +49,41 @@ final class OnCommandChecks {
                 throw misdeclared(beanType, name, methods.getFirst(), problem);
             });
         }
+    }
+
+    /**
+     * The bean's named {@code @CommandFallback} methods by the command they fall back for; fails on a misdeclared one.
+     * A nameless one, or one named after the bean's own {@code @BotCommand} ({@code botCommandName}, {@code null}
+     * when it is none), belongs to that class and is left out.
+     */
+    static Map<String, Method> fallbacks(Class<?> beanType, Set<String> commandNames,
+                                         Collection<Method> fallbackMethods, String botCommandName) {
+        var byName = new LinkedHashMap<String, Method>();
+        fallbackMethods.forEach(method -> {
+            var name = AnnotatedElementUtils.findMergedAnnotation(method, CommandFallback.class).value();
+            if (name.isEmpty()) {
+                if (botCommandName == null && !commandNames.isEmpty()) {
+                    throw new IllegalStateException(beanType.getSimpleName() + "." + method.getName()
+                        + " (@CommandFallback): name the @OnCommand it falls back for, e.g. @CommandFallback(\""
+                        + commandNames.iterator().next() + "\")");
+                }
+                return;
+            }
+            checkFallbackRole(beanType, name, method);
+            if (!commandNames.contains(name)) {
+                if (name.equals(botCommandName)) {
+                    return;
+                }
+                throw misdeclaredFallback(beanType, name, method, "its bean declares no @OnCommand /" + name);
+            }
+            var other = byName.putIfAbsent(name, method);
+            if (other != null) {
+                throw new IllegalStateException(beanType.getSimpleName() + "." + other.getName() + " and "
+                    + beanType.getSimpleName() + "." + method.getName() + " are both the @CommandFallback of /" + name
+                    + "; a command has at most one");
+            }
+        });
+        return byName;
     }
 
     private static void checkName(Class<?> beanType, String name, Method method, boolean hidden) {
@@ -131,8 +172,24 @@ final class OnCommandChecks {
         }
     }
 
+    private static void checkFallbackRole(Class<?> beanType, String name, Method method) {
+        FALLBACK_OTHER_ROLES.stream()
+            .filter(role -> AnnotatedElementUtils.hasAnnotation(method, role))
+            .findFirst()
+            .ifPresent(role -> {
+                throw misdeclaredFallback(beanType, name, method, "it is also a @" + role.getSimpleName()
+                    + "; a method has one role");
+            });
+    }
+
     private static IllegalStateException misdeclared(Class<?> beanType, String name, Method method, String problem) {
         return new IllegalStateException(beanType.getSimpleName() + "." + method.getName() + " (@OnCommand /"
+            + name + "): " + problem);
+    }
+
+    private static IllegalStateException misdeclaredFallback(Class<?> beanType, String name, Method method,
+                                                             String problem) {
+        return new IllegalStateException(beanType.getSimpleName() + "." + method.getName() + " (@CommandFallback /"
             + name + "): " + problem);
     }
 }

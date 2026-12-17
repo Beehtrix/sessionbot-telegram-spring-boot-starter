@@ -1,6 +1,8 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.CommandBuilder;
+import io.github.baevkir.sessionbot.CommandContext;
+import io.github.baevkir.sessionbot.annotation.CommandFallback;
 import io.github.baevkir.sessionbot.annotation.OnCommand;
 import io.github.baevkir.sessionbot.annotation.Parameter;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
@@ -126,6 +128,20 @@ class OnCommandTemplatesTest {
         assertThat(texts(process(command, conversation))).containsExactly("deliver:Main/home");
     }
 
+    @Test
+    void anOldButtonGoesToTheNamedFallback() {
+        var conversation = ConversationState.forCommand(buttonCommandWrapper("/order?sell&x"));
+        assertThat(texts(process(command(new OrderWithFallback(), "order"), conversation)))
+            .containsExactly("stale:sell&x");
+    }
+
+    @Test
+    void aMatchingTemplateWinsOverTheFallback() {
+        var conversation = ConversationState.forCommand(buttonCommandWrapper("/order?buy&milk"));
+        assertThat(texts(process(command(new OrderWithFallback(), "order"), conversation)))
+            .containsExactly("buy:milk");
+    }
+
     private MethodCommand order() {
         return command(new OrderCommands(), "order");
     }
@@ -135,7 +151,12 @@ class OnCommandTemplatesTest {
             .filter(method -> method.isAnnotationPresent(OnCommand.class)
                 && method.getAnnotation(OnCommand.class).value().equals(name))
             .toList();
-        return new MethodCommand(bean, name, methods, context, true);
+        var fallback = Arrays.stream(bean.getClass().getMethods())
+            .filter(method -> method.isAnnotationPresent(CommandFallback.class)
+                && method.getAnnotation(CommandFallback.class).value().equals(name))
+            .findFirst()
+            .orElse(null);
+        return new MethodCommand(bean, name, methods, fallback, context, true);
     }
 
     private static List<PartialBotApiMethod<?>> process(MethodCommand command, ConversationState conversation) {
@@ -178,6 +199,19 @@ class OnCommandTemplatesTest {
         @OnCommand("order")
         public SendMessage note(@Parameter("text") String text, String chatId) {
             return reply(chatId, "note:" + text);
+        }
+    }
+
+    public static class OrderWithFallback {
+
+        @OnCommand(value = "order", description = "Orders", arguments = "buy&{product}")
+        public SendMessage buy(@Parameter("product") String product, String chatId) {
+            return reply(chatId, "buy:" + product);
+        }
+
+        @CommandFallback("order")
+        public SendMessage stale(CommandContext context, String chatId) {
+            return reply(chatId, "stale:" + String.join("&", context.getAnswers()));
         }
     }
 

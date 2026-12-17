@@ -8,6 +8,9 @@
   branches picked by a literal (`buy&{product}`, `deliver`). A method without it keeps the template made from its
   `@Parameter`s, and only those methods must differ in their number of `@Parameter`s. Answers no template matches
   start the command afresh.
+- `@CommandFallback("name")` on a method of the bean that declares `@OnCommand("name")` is that command's fallback
+  (#144). It gets the calls no template matches, as a `@BotCommand`'s does. A nameless one still belongs to the
+  `@BotCommand` class it is on, which may also give its own name.
 
 ### Fixed
 

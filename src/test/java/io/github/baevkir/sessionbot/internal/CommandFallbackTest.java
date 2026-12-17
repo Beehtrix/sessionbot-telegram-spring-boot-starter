@@ -77,6 +77,12 @@ class CommandFallbackTest {
         assertThat(conversation.getState()).isEqualTo(ContextState.close);
     }
 
+    @DisplayName("a fallback named after its own @BotCommand is that command's fallback")
+    @Test
+    void aFallbackNamedForItsOwnBotCommandIsItsFallback() {
+        assertThat(methodName(MethodMatcher.create(new NamedOwnFallback()), "/named?old")).contains("stale");
+    }
+
     @DisplayName("a proxied command's fallback runs through the proxy")
     @Test
     void aProxiedFallbackRunsThroughTheProxy() {
@@ -170,6 +176,20 @@ class CommandFallbackTest {
         @CommandFallback
         public SendMessage stale(CommandContext context, User from) {
             return reply("stale:" + context.getAnswers() + ":" + from.getId());
+        }
+    }
+
+    @BotCommand(value = "named", description = "Named")
+    public static class NamedOwnFallback {
+
+        @CommandMethod(arguments = "go")
+        public SendMessage go() {
+            return reply("go");
+        }
+
+        @CommandFallback("named")
+        public SendMessage stale() {
+            return reply("stale");
         }
     }
 
