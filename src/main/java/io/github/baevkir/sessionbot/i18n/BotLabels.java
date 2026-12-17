@@ -58,6 +58,15 @@ public class BotLabels {
         return get("param.invalid", ctx, field);
     }
 
+    /** A form field's answered message: its name and the value, both HTML-escaped. */
+    public String formValue(CommandContext ctx, String field, String value) {
+        return get("form.value", ctx, field, value);
+    }
+
+    public String formChange(CommandContext ctx)       { return get("form.change", ctx); }
+
+    public String formSkipped(CommandContext ctx)      { return get("form.skipped", ctx); }
+
     public String unsupportedOptions(CommandContext ctx, Object options, Object command) {
         return get("command.unsupportedOptions", ctx, options, command);
     }

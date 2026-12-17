@@ -121,8 +121,9 @@ public class DispatcherBotCommand implements RegisteredCommand {
     }
 
     /**
-     * The prompts, the user's own messages and the tapped messages, each once, in that order, but the kept ones. None
-     * in a group, whose prompts the update handler deletes however the conversation ends.
+     * The prompts, the user's own messages and the tapped messages, each once, in that order, but the kept ones and
+     * those a form deleted already. None in a group, whose prompts the update handler deletes however the conversation
+     * ends.
      */
     private static List<MessageRef> conversationMessages(ConversationState conversation) {
         if (conversation.inGroup()) {
@@ -137,6 +138,7 @@ public class DispatcherBotCommand implements RegisteredCommand {
             refOf(() -> TappedMessages.refOf(update), chatId).ifPresent(messages::add);
         });
         messages.removeIf(conversation::isKept);
+        messages.removeIf(conversation::isDeleted);
         return List.copyOf(messages);
     }
 

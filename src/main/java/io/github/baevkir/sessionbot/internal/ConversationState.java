@@ -11,8 +11,10 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -38,6 +40,14 @@ public final class ConversationState implements CommandContext {
     private final List<Prompt> prompts = new ArrayList<>();
     /** The prompts a screen prompt edited, but those the conversation sent, and its moved card: never deleted. */
     private final Set<MessageRef> kept = new LinkedHashSet<>();
+    /** The message recorded last for each asked parameter, by its name. */
+    private final Map<String, Message> shown = new HashMap<>();
+    /** The answer each value message of a form shows. */
+    private final Map<MessageRef, String> values = new HashMap<>();
+    /** The messages a step deleted before the end, which the close does not delete again. */
+    private final Set<MessageRef> deleted = new LinkedHashSet<>();
+    /** The fields of the form the conversation shows, in template order; empty while it shows none. */
+    private List<AskedParameter> formFields = List.of();
     /** The message a screen prompt sent in place of the card; {@code null} while the card is the opening one. */
     private Message card;
     private ContextState state = ContextState.open;
@@ -271,6 +281,7 @@ public final class ConversationState implements CommandContext {
         refreshed.questionMessages.addAll(questionMessages);
         refreshed.prompts.addAll(prompts);
         refreshed.kept.addAll(kept);
+        refreshed.deleted.addAll(deleted);
         refreshed.card = card;
         refreshed.updates.addAll(updates);
         return refreshed.addUpdate(update);
@@ -286,6 +297,9 @@ public final class ConversationState implements CommandContext {
         var ref = refOf(message);
         if (ref != null) {
             recordPrompt(ref);
+            if (asking != null) {
+                shown.put(asking.name(), message);
+            }
         }
         return this;
     }
@@ -338,6 +352,70 @@ public final class ConversationState implements CommandContext {
         return kept.contains(ref);
     }
 
+    /** The message that shows the parameter {@code name}: the one recorded last while it was asked. */
+    public Optional<Message> shownMessage(String name) {
+        return Optional.ofNullable(shown.get(name));
+    }
+
+    /** The answer the value message {@code ref} shows; empty for a prompt. */
+    public Optional<String> shownValue(MessageRef ref) {
+        return Optional.ofNullable(values.get(ref));
+    }
+
+    /** The message {@code ref} shows a form field's {@code answer}. */
+    public ConversationState showsValue(MessageRef ref, String answer) {
+        values.put(ref, answer);
+        return this;
+    }
+
+    /** The message {@code ref} shows a field's prompt. */
+    public ConversationState showsPrompt(MessageRef ref) {
+        values.remove(ref);
+        return this;
+    }
+
+    /** The fields of the form the step shows, in template order; empty when it shows none. */
+    public ConversationState showsForm(List<AskedParameter> fields) {
+        formFields = List.copyOf(fields);
+        return this;
+    }
+
+    public List<AskedParameter> getFormFields() {
+        return formFields;
+    }
+
+    /**
+     * The form field a typed message that replies to no prompt answers: the first open one whose message has no
+     * buttons, else the first open one; empty for a tap, or when no form is shown.
+     */
+    public Optional<AskedParameter> typedField() {
+        if (getCurrentUpdate().filter(update -> update.getUpdate().hasMessage()).isEmpty()) {
+            return Optional.empty();
+        }
+        var committed = getCommittedAnswers();
+        var open = formFields.stream()
+            .filter(field -> field.position() >= committed.size() || committed.get(field.position()) == null)
+            .toList();
+        return open.stream()
+            .filter(field -> shownMessage(field.name()).filter(message -> message.getReplyMarkup() == null).isPresent())
+            .findFirst()
+            .or(() -> open.stream().findFirst());
+    }
+
+    /** The step deleted {@code ref}: it shows and asks nothing any more, and the close does not delete it again. */
+    public ConversationState markDeleted(MessageRef ref) {
+        questionMessages.removeIf(question -> ref.equals(refOf(question)));
+        prompts.removeIf(prompt -> prompt.ref().equals(ref));
+        shown.values().removeIf(message -> ref.equals(refOf(message)));
+        values.remove(ref);
+        deleted.add(ref);
+        return this;
+    }
+
+    public boolean isDeleted(MessageRef ref) {
+        return deleted.contains(ref);
+    }
+
     public List<Message> getQuestionMessages() {
         return Collections.unmodifiableList(questionMessages);
     }
@@ -387,7 +465,8 @@ public final class ConversationState implements CommandContext {
 
     /**
      * Where the latest update's answers go: its {@code #at}, else the first position without an answer for a refresh,
-     * else the prompt it answers, else the latest prompt, else the first position without an answer.
+     * else the prompt it answers, else a form's {@link #typedField}, else the latest prompt, else the first position
+     * without an answer.
      */
     private int pendingPosition() {
         var explicit = getCurrentUpdate().map(update -> update.getDynamicParams().getAnswerPosition())
@@ -401,6 +480,10 @@ public final class ConversationState implements CommandContext {
         var answered = answeredPrompt();
         if (answered.isPresent()) {
             return answered.get().asked() == null ? firstGap() : answered.get().asked().position();
+        }
+        var typed = typedField();
+        if (typed.isPresent()) {
+            return typed.get().position();
         }
         return latestPrompt().map(Prompt::asked).map(AskedParameter::position).orElseGet(this::firstGap);
     }

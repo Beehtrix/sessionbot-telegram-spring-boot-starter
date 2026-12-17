@@ -329,6 +329,70 @@ Records do not nest: a component that is itself a record is not expanded. Withou
 take that record as a parameter of the method instead. With `@Parameter` it is one answer, converted from its text
 like any other, so its type must convert from a string (a `String` `@JsonCreator`, say).
 
+### Forms
+
+`@Form` on a parameter record asks its missing components all at once, each in its own message, instead of one at
+a time. The person answers them in any order and can change an answer until the command runs:
+
+```java
+@Form
+public record NewTask(
+    String title,
+    @Parameter(rendering = @Rendering(optionsProvider = Members.class, onlyOptions = true)) String assignee,
+    @Parameter(required = false) LocalDate due) {}
+
+@OnCommand(value = "task", description = "New task")
+public Mono<Screen> create(NewTask task) { ... }
+```
+
+```
+/task
+Please provide the field 'Title'.                                     ← a text field, no buttons
+Please provide the field 'Assignee'.  [Mom][Dad][All]
+Please provide the field 'Due'. (Format: 2026-12-16)  [Today][Tomorrow][In 2 days] … [Skip]
+```
+
+After a tap on Dad and "Buy milk" typed without a reply:
+
+```
+Title: Buy milk  [Change]
+Assignee: Dad    [Change]
+Please provide the field 'Due'. (Format: 2026-12-16)  [Today][Tomorrow][In 2 days] … [Skip]
+```
+
+- Each field is asked through its own renderer, with its options, as it would be asked alone. A field already
+  answered when the form opens, by the command's text or a button, is not shown.
+- A tap on a field's buttons, or a reply to its prompt, answers that field. Text typed without a reply goes to the
+  first open field without buttons, else to the first open field.
+- An answered field's message shows `Field: value` (label `form.value`) with a Change button (`form.change`). The
+  value is the matching option's label when the field has options, Yes or No for a `Boolean`, else the answer as
+  given; a skipped field shows `—` (`form.skipped`). A reply to that message changes the answer. Change asks the
+  field again in a new message at the bottom and deletes the value.
+- An optional field's Skip skips that field only. An answer outside the options, or one that does not convert, is
+  asked again for that field alone, in a new message at the bottom.
+- Once every field is answered or skipped, the conversation goes on: the next parameter outside the record, else the
+  command runs, and the conversation's messages are deleted as usual. After a `refreshContext` the form is shown
+  anew.
+
+The method's other parameters are asked one at a time, before or after the form by their place in the template; one
+whose placeholder sits between the form's fields is asked after the form. Two `@Form` records in one method are two
+forms, one after the other.
+
+Every field is rendered before any is answered, so an `OptionsProvider` or renderer that reads another field of the
+same form sees it unanswered: put a field whose options depend on another one (a city after its country) outside the
+record, after it.
+
+Startup fails on `@Form` on a type that is no record, on a `@CallbackAction` record, and on a `@Form` record taken
+with `@Parameter`, which makes it one answer. It also fails on a field whose renderer is a `ScreenParameterRenderer`,
+named by `@Rendering(type)`, or by name where the starter looks beans up; one found only when the field is asked
+fails the command.
+
+In a group, a text field's prompt is a selective `ForceReply`, which Telegram does not let the bot edit: its value is
+sent as a new message and the prompt deleted. A tap on another member's form is refused, as on any prompt of theirs.
+Telegram lets a bot send about 20 messages a minute to one group, and a form sends one per field at once, so keep a
+group's forms short. A private conversation in a group asks every field privately; opened by a tap, it sends each
+prompt as a reply to that tap, which Telegram allows for several messages, so it needs no admin rights.
+
 ### Answers by position
 
 Each answer has a position: its place in the method's template, or for `@OnCommand` and `@OnCallback`, in the order
@@ -336,7 +400,8 @@ of their `@Parameter`s (after an action's components). A prompt remembers the pa
 to that position however far the conversation has gone:
 
 - A tap on an older prompt's button, or a reply to it, changes that answer and keeps the others; the question the
-  command waits on is then sent again. Text typed without a reply answers the latest question.
+  command waits on is then sent again. Text typed without a reply answers the latest question (in a form, its
+  first open text field).
 - A button names a position itself with `CommandBuilder.at(position)`: its answers fill that position and the
   ones after it. Without answers, it asks that position again, which makes an "Edit" button:
 

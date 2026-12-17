@@ -67,6 +67,19 @@ class BotLabelsTest {
             .containsExactly("Сегодня", "Завтра", "Послезавтра", "Сейчас");
     }
 
+    @DisplayName("the form's labels are translated")
+    @Test
+    void theFormLabelsExistInEveryLanguage() {
+        for (var language : List.of("en", "uk", "ru")) {
+            var labels = labels(Locale.forLanguageTag(language));
+            assertThat(labels.formValue(null, "Due", "—")).isEqualTo("Due: —");
+            assertThat(labels.formSkipped(null)).isEqualTo("—");
+        }
+        assertThat(labels(Locale.ENGLISH).formChange(null)).isEqualTo("Change");
+        assertThat(labels(Locale.forLanguageTag("uk")).formChange(null)).isEqualTo("Змінити");
+        assertThat(labels(Locale.forLanguageTag("ru")).formChange(null)).isEqualTo("Изменить");
+    }
+
     @DisplayName("missingParameter formats the field argument")
     @Test
     void missingParameterFormatsArg() {

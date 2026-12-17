@@ -1,7 +1,9 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.annotation.BotCommand;
+import io.github.baevkir.sessionbot.annotation.CallbackAction;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
+import io.github.baevkir.sessionbot.annotation.Form;
 import io.github.baevkir.sessionbot.annotation.OnCallback;
 import io.github.baevkir.sessionbot.annotation.Parameter;
 import io.github.baevkir.sessionbot.annotation.Rendering;
@@ -13,6 +15,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.telegram.telegrambots.meta.api.objects.User;
+
+import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -82,10 +86,71 @@ class RecordChecksTest {
         assertFails(new NoOptions(), "'choice'", "accepts only options but has none");
     }
 
+    @Test
+    void aFormTakenWithParameterFailsStartup() {
+        assertFails(new FormAsParameter(), "Command 'formparam', method take", "@Form", "@Parameter");
+    }
+
+    @Test
+    void aFormThatIsACallbackActionFailsStartup() {
+        assertFails(new FormAsAction(), "Command 'formaction', method take", "@CallbackAction", "@Form");
+    }
+
+    @Test
+    void aFormThatIsNoRecordFailsStartup() {
+        assertFails(new FormAsClass(), "Command 'formclass', method take", "@Form", "no record");
+    }
+
+    @Test
+    void aFormRecordPassesTheChecks() {
+        assertThatCode(() -> new CommandsDispatcher(new FormCommand(), context)).doesNotThrowAnyException();
+    }
+
     private void assertFails(Object command, String... fragments) {
         assertThatThrownBy(() -> new CommandsDispatcher(command, context))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContainingAll(fragments);
+    }
+
+    @BotCommand(value = "formparam", description = "Form parameter")
+    public static class FormAsParameter {
+        @CommandMethod(arguments = "{task}")
+        public void take(@Parameter("task") NewTask task) {
+        }
+    }
+
+    @BotCommand(value = "formaction", description = "Form action")
+    public static class FormAsAction {
+        @CommandMethod
+        public void take(FormAction action) {
+        }
+    }
+
+    @BotCommand(value = "formclass", description = "Form class")
+    public static class FormAsClass {
+        @CommandMethod
+        public void take(FormClass form) {
+        }
+    }
+
+    @BotCommand(value = "form", description = "Form")
+    public static class FormCommand {
+        @CommandMethod(arguments = "{title}&{due}")
+        public void take(NewTask task) {
+        }
+    }
+
+    @Form
+    public record NewTask(String title, @Parameter(required = false) LocalDate due) {
+    }
+
+    @Form
+    @CallbackAction("fa")
+    public record FormAction(String title) {
+    }
+
+    @Form
+    public static class FormClass {
     }
 
     @BotCommand(value = "twice", description = "Twice")
