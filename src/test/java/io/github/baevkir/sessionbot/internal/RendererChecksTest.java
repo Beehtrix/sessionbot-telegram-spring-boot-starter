@@ -18,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** The startup checks of the renderers a command's parameters name. */
+@SuppressWarnings("removal")
 class RendererChecksTest {
 
     @Test

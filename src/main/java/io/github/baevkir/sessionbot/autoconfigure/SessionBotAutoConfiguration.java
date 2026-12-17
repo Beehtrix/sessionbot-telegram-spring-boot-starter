@@ -214,6 +214,7 @@ public class SessionBotAutoConfiguration {
 
 
     @Bean
+    @SuppressWarnings("removal")
     public List<RegisteredCommand> reactiveBotCommand(ApplicationContext applicationContext) {
         return applicationContext.getBeansWithAnnotation(BotCommand.class)
                 .values()

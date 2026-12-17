@@ -36,6 +36,7 @@ import static io.github.baevkir.sessionbot.fixtures.Fixtures.CHAT_ID;
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.buttonCommandWrapper;
 import static org.assertj.core.api.Assertions.assertThat;
 
+@SuppressWarnings("removal")
 class ActionHandlersTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()

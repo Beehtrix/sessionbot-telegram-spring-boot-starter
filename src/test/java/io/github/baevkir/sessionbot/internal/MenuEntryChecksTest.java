@@ -25,6 +25,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /** The startup checks that keep a visible {@code @BotCommand} out of the way of Telegram's menu. */
+@SuppressWarnings("removal")
 class MenuEntryChecksTest {
     private static final String CHARACTERS_64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private static final String CHARACTERS_256 = CHARACTERS_64 + CHARACTERS_64 + CHARACTERS_64 + CHARACTERS_64;

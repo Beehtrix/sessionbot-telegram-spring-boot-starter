@@ -64,6 +64,7 @@ public class CommandsDispatcher {
         this(command, botCommand(command), applicationContext, resolveBeans);
     }
 
+    @SuppressWarnings("removal")
     private CommandsDispatcher(Object command, BotCommand botCommand, ApplicationContext applicationContext,
                                boolean resolveBeans) {
         this(command, botCommand.value(), botCommand.description(), botCommand.hidden(), botCommand.ephemeral(),
@@ -370,6 +371,7 @@ public class CommandsDispatcher {
         return methodMatcher;
     }
 
+    @SuppressWarnings("removal")
     private static BotCommand botCommand(Object command) {
         var commandType = ClassUtils.getUserClass(AopUtils.getTargetClass(command));
         var botCommand = AnnotatedElementUtils.findMergedAnnotation(commandType, BotCommand.class);

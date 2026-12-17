@@ -44,6 +44,7 @@ import static io.github.baevkir.sessionbot.fixtures.Fixtures.commandWrapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 
+@SuppressWarnings("removal")
 class OnCommandHandlersTest {
 
     private final ApplicationContextRunner activeRunner = new ApplicationContextRunner()

@@ -20,7 +20,7 @@ mvn test -Dtest=MessageDescriptorTest               # single test class
 mvn test -Dtest=MessageDescriptorTest#parseCommandOnlyCommand   # single method
 ```
 
-The compiler fails on any warning (today the only ones are deprecations): the starter uses only current API, telegrambots' above all, so a dependency update that deprecates something it uses turns the build red.
+The compiler fails on any warning (today the only ones are deprecations): the starter uses only current API, telegrambots' above all, so a dependency update that deprecates something it uses turns the build red. Its own deprecated `@BotCommand` and `@CommandMethod` are the exception until #166 removes them: the code and tests that still use them carry `@SuppressWarnings("removal")`.
 
 Note: `.gitignore` references Gradle, but this project builds with Maven (`pom.xml`). There are no application classes here — it's a library; downstream apps supply the `@BotCommand` beans and config.
 
@@ -57,7 +57,7 @@ The config scans the app context for beans annotated `@BotCommand` and wraps eac
 
 ## Command dispatch & argument matching
 
-A command class:
+A command class, the older form: `@BotCommand` and `@CommandMethod` are deprecated for removal in 0.12.0 (#166), and `@OnCommand` with `arguments` replaces them:
 
 ```java
 @BotCommand(value = "order", description = "...", hidden = false)

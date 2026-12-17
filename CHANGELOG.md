@@ -12,6 +12,15 @@
   (#144). It gets the calls no template matches, as a `@BotCommand`'s does. A nameless one still belongs to the
   `@BotCommand` class it is on, which may also give its own name.
 
+### Deprecated
+
+- `@BotCommand` and `@CommandMethod`, to be removed in 0.12.0 (#166). Use `@OnCommand` instead. To move a command,
+  make the class a `@Component`, and turn each `@CommandMethod(arguments = "…")` into
+  `@OnCommand(value = "name", arguments = "…")`. The description goes on one method; `hidden` and `ephemeral` go on
+  every method. `@Guarded` stays on the class, and `@CommandFallback` becomes `@CommandFallback("name")`. The
+  templates stay the same, so buttons already in chats keep working. In the menu, the command moves after the
+  remaining `@BotCommand`s.
+
 ### Fixed
 
 - A skipped optional parameter stays skipped and `null` once a later answer comes, whatever its type (#160). A date

@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 @BotCommand(value = "order", description = "Order fixture", hidden = false)
+@SuppressWarnings("removal")
 public class OrderCommand {
 
     private final List<String> capturedContextAnswers = new ArrayList<>();

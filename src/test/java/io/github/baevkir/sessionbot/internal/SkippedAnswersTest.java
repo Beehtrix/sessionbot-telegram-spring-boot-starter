@@ -18,6 +18,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** A skipped optional parameter stays skipped, and {@code null}, on the steps after its Skip. */
+@SuppressWarnings("removal")
 class SkippedAnswersTest {
 
     private AnnotationConfigApplicationContext springContext;

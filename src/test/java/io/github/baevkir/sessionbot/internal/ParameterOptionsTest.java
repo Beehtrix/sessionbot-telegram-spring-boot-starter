@@ -28,6 +28,7 @@ import java.util.Locale;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@SuppressWarnings("removal")
 class ParameterOptionsTest {
 
     private final CommandContext context = CommandContext.of(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/choices"));

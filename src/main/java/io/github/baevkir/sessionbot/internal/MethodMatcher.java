@@ -28,6 +28,7 @@ public class MethodMatcher {
     /** The {@code @CommandFallback} method; {@code null} when the command has none. */
     private MethodDescriptor fallback;
 
+    @SuppressWarnings("removal")
     public static MethodMatcher create(Object command) {
         // Read metadata from the user class: an AOP proxy (CGLIB or JDK) does not carry the annotations.
         // The method is then resolved against the proxy, so its advice still runs on invocation.
@@ -171,6 +172,7 @@ public class MethodMatcher {
      * The command's one {@code @CommandFallback} method, nameless or named after the command, without a template;
      * fails on two, or on a command method.
      */
+    @SuppressWarnings("removal")
     private static MethodDescriptor fallback(Object command, Class<?> commandType) {
         var botCommand = AnnotatedElementUtils.findMergedAnnotation(commandType, BotCommand.class);
         var commandName = botCommand == null ? "" : botCommand.value();

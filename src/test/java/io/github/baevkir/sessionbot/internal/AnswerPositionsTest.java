@@ -20,6 +20,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Answers placed by position in commands whose templates differ in length, step by step. */
+@SuppressWarnings("removal")
 class AnswerPositionsTest {
 
     private AnnotationConfigApplicationContext context;

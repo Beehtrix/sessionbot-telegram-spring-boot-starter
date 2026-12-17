@@ -123,6 +123,7 @@ public class HandlerMethods implements SmartInitializingSingleton {
     }
 
     /** The name of the {@code @BotCommand} the class is, {@code null} when it is none. */
+    @SuppressWarnings("removal")
     private static String botCommandName(Class<?> userType) {
         var botCommand = AnnotatedElementUtils.findMergedAnnotation(userType, BotCommand.class);
         return botCommand == null ? null : botCommand.value();

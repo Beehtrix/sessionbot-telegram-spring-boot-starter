@@ -25,6 +25,7 @@ public class CommandChecks implements SmartInitializingSingleton {
     }
 
     @Override
+    @SuppressWarnings("removal")
     public void afterSingletonsInstantiated() {
         List<RegisteredCommand> commands = applicationContext.getBeansWithAnnotation(BotCommand.class).values().stream()
             .<RegisteredCommand>map(handler -> new DispatcherBotCommand(handler, applicationContext, false))

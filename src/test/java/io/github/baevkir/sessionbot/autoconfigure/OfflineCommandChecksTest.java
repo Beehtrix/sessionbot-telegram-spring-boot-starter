@@ -38,6 +38,7 @@ import reactor.core.publisher.Mono;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@SuppressWarnings("removal")
 class OfflineCommandChecksTest {
 
     private final ApplicationContextRunner offline = new ApplicationContextRunner()

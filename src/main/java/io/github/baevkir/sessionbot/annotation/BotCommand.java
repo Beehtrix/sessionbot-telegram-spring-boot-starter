@@ -5,6 +5,12 @@ import org.springframework.stereotype.Component;
 
 import java.lang.annotation.*;
 
+/**
+ * A command class, a bean whose {@link CommandMethod}s are its methods.
+ *
+ * @deprecated Use {@code @OnCommand} on a bean method; removed in 0.12.0.
+ */
+@Deprecated(since = "0.11.0", forRemoval = true)
 @Target({ElementType.TYPE})
 @Retention(RetentionPolicy.RUNTIME)
 @Documented

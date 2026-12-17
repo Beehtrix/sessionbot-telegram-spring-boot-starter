@@ -33,6 +33,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** A command returning a screen or a response, end to end through the update handler. */
+@SuppressWarnings("removal")
 class ScreenResultsTest {
 
     private AnnotationConfigApplicationContext springContext;

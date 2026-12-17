@@ -56,6 +56,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /** A {@code @Form} record asked all at once, end to end through the update handler in a private chat. */
+@SuppressWarnings("removal")
 class FormsTest {
 
     private static final String TITLE = "send: Please provide the field 'Title'.";

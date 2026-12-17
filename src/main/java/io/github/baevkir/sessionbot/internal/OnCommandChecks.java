@@ -23,8 +23,10 @@ import java.util.stream.Collectors;
 /** The startup checks of one {@code @OnCommand} command: its name, its methods, and what they declare. */
 final class OnCommandChecks {
     private static final String RESERVED_CHARACTERS = "/@?&#:%";
+    @SuppressWarnings("removal")
     private static final List<Class<? extends Annotation>> OTHER_ROLES =
         List.of(CommandMethod.class, CommandFallback.class, OnCallback.class);
+    @SuppressWarnings("removal")
     private static final List<Class<? extends Annotation>> FALLBACK_OTHER_ROLES =
         List.of(OnCommand.class, CommandMethod.class, OnCallback.class);
 
