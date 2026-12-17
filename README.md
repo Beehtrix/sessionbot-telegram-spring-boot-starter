@@ -88,14 +88,13 @@ sessionbot:
     bot-username: ${BOT_USERNAME}
 ```
 
-Declare a command as a `@BotCommand` bean (the annotation is itself a `@Component`, so a normal
-component scan picks it up) with one `@CommandMethod`:
+Declare a command as a method on any bean, annotated `@OnCommand`:
 
 ```java
-@BotCommand(value = "ping", description = "Replies with pong")
-public class PingCommand {
+@Component
+public class PingCommands {
 
-    @CommandMethod
+    @OnCommand(value = "ping", description = "Replies with pong")
     public SendMessage ping(String chatId) {
         return SendMessage.builder().chatId(chatId).text("pong").build();
     }
@@ -104,24 +103,169 @@ public class PingCommand {
 
 The bot now answers `/ping` with "pong".
 
-A command in the menu (any command not `hidden`) needs a description of at most 256 characters and a name of 1 to 32
-lowercase Latin letters, digits or underscores, since Telegram refuses the whole menu for one entry it does not take.
-Startup fails otherwise, naming the class (`PingCommand (@BotCommand /ping)`). A `{key}` label is not measured: it is
-resolved in each language.
+## Commands
 
-## Parameters
-
-A command method can require one or more answers, matched against a literal-and-`{placeholder}`
-template declared on `@CommandMethod(arguments = ...)`:
+A command is a method on any bean, annotated `@OnCommand`:
 
 ```java
-@BotCommand(value = "order", description = "Order a product")
+@Component
+@Guarded(FamilyOnly.class)                     // on the class, as for @OnCallback
+public class TrainingCommands {
+
+    @OnCommand(value = "today", description = "Today's training")
+    public Mono<Screen> today(User from) { ... }
+
+    @OnCommand(value = "train", description = "Start a training")    // /train asks for the plan
+    public Mono<Response> train(@Parameter("planCode") String planCode, User from) { ... }
+
+    @OnCommand(value = "start", description = "Join the bot")
+    public Mono<Response> start(User from) { ... }
+
+    @OnCommand("start")                        // /start CODE, from a deep link
+    public Mono<Response> start(@Parameter("code") String code, User from) { ... }
+}
+```
+
+`@OnCommand` takes the name, a `description` for `/help` and the menus, `hidden` to leave the command out of both,
+and `ephemeral` (see [Private commands and screens](#private-commands-and-screens)). The `AuthInterceptor`,
+`permit-commands`, guards on the class, renderers, options, return values and injected parameters all apply to it.
+It is called through the bean, so the bean's proxies apply.
+
+### One command, several methods
+
+The methods of one bean that share a name are one command. Each method has a template, matched against the answers
+the command has: its `arguments`, literals and `{placeholder}`s joined by `&`, else one placeholder per
+`@Parameter`. A literal picks its method, so a command can branch:
+
+```java
+@Component
+public class OrderCommands {
+
+    @OnCommand(value = "order", description = "Orders")      // /order
+    public Mono<Screen> menu() { ... }
+
+    @OnCommand(value = "order", arguments = "buy&{product}")  // /order?buy&milk; /order buy asks for the product
+    public Mono<Screen> buy(@Parameter("product") String product) { ... }
+
+    @OnCommand(value = "order", arguments = "deliver&{street}&{note}")
+    public Mono<Screen> deliver(Delivery delivery) { ... }    // a parameter record: its components are placeholders
+}
+```
+
+A template names every `@Parameter` and every component of a [parameter record](#parameter-records). The template
+that matches best wins: each literal counts 10, each placeholder −1. A placeholder with no `@Parameter` is a slot
+the method reads from `getAnswers()` itself.
+
+The methods without `arguments` are told apart by their number of `@Parameter`s. With no answers, the method
+without `@Parameter`s runs, or else the one with the fewest, which asks for them; with n answers, of the methods
+with at least n `@Parameter`s the one with the fewest. So the bot asks only for the parameters of the method it
+picked: `/start` runs `start(from)`, `/start CODE` runs `start(code, from)` at once, and a method with more
+`@Parameter`s than another is reached only by a button carrying more answers (`/x?a&b`). The method is picked again
+on each update: a rejected answer is asked again with those after it dropped, so with `x(a)` and `x(a, b)` a button
+`/x?BAD&v` ends in `x(a)`. A literal in a template, or an action (below), serves a flow like that better.
+
+### When no template matches
+
+Answers no template matches are all dropped, and the command runs as `/name` would: `/today kitchen` runs `today`,
+and a button left in a chat from before the templates changed runs or asks afresh, never with a value meant for an
+older method. A command with no method for no answers, its templates all starting with a literal, then asks for the
+answers: "Options … are not supported for command …".
+
+A `@CommandFallback` method takes those calls instead, with the answers as they came:
+
+```java
+@CommandFallback("admin")                      // e.g. an old /admin?member&5 button
+public Mono<Screen> stale(User from, CommandContext context) {
+    return roster(from);                       // context.getAnswers() holds what was sent
+}
+```
+
+It names the `@OnCommand` it falls back for, which its bean declares. It takes what a command method takes, except
+`@Parameter`s and parameter records, since it has no template to bind them. It runs as the command's other methods
+do, after the guards, and the conversation ends with it. A command has at most one.
+
+### The menu
+
+The menu lists `/help`, the `@BotCommand`s (deprecated, see [Migrating from
+`@BotCommand`](#migrating-from-botcommand)), then the `@OnCommand` commands: beans in the order the context
+registered them, each bean's commands in the order its methods are declared. The default menu is sent once the
+context has started, so it lists them; so must a per-chat menu (see [Per-chat menus](#per-chat-menus)).
+
+A command in the menu (any command not `hidden`) needs a description of at most 256 characters and a name of 1 to
+32 lowercase Latin letters, digits or underscores, since Telegram refuses the whole menu for one entry it does not
+take. A `{key}` label is not measured: it is resolved in each language.
+
+### Startup checks
+
+These fail startup, naming the method (`TrainingCommands.train (@OnCommand /train)`):
+
+- a name that is empty or holds whitespace or one of `/@?&#:%`, or, unless `hidden`, is not 1 to 32 lowercase
+  Latin letters, digits or underscores, as Telegram's menu requires;
+- a name taken by `/help`, a `@BotCommand` or another bean's `@OnCommand`, or used as an action key;
+- a `@Parameter` or record component without a placeholder of its name in the template; two methods with the same
+  template; two methods that match the same answers equally (`{a}&{b}` and `{c}&{d}`, or `x&{a}` and `{b}&y`,
+  which both match `x&y`);
+- two methods without `arguments` that take the same number of `@Parameter`s, or a method with two `@Parameter`s
+  of one name;
+- methods of one command that differ in `hidden` or `ephemeral`, or give two descriptions (give it on one method,
+  or the same on each);
+- a command in the menu without a description, or with one over 256 characters: give one, shorten it, or
+  `hidden = true`;
+- a method that is also a `@CommandMethod`, a `@CommandFallback` or an `@OnCallback`, or takes a `@CallbackAction`
+  record;
+- a `@CommandFallback` naming no `@OnCommand` of its bean, two for one command, one that also has another role, one
+  that takes a `@Parameter` or a parameter record, or one without a name on a bean with `@OnCommand` methods.
+
+### Migrating from `@BotCommand`
+
+`@BotCommand` and `@CommandMethod` are deprecated and will be removed in 0.12.0. To move a command:
+
+- make the class a bean, with `@Component`, which `@BotCommand` carried;
+- turn each `@CommandMethod(arguments = "…")` into `@OnCommand(value = "name", arguments = "…")`;
+- put the description on one method, and `hidden` and `ephemeral` on every method;
+- keep `@Guarded` on the class;
+- turn `@CommandFallback` into `@CommandFallback("name")`.
+
+Before:
+
+```java
+@BotCommand(value = "order", description = "Orders")
 public class OrderCommand {
 
     @CommandMethod(arguments = "buy&{product}")
-    public Mono<SendMessage> buy(@Parameter("product") String product) {
-        return Mono.just(SendMessage.builder().chatId("...").text("buying " + product).build());
-    }
+    public Mono<Screen> buy(@Parameter("product") String product) { ... }
+
+    @CommandFallback
+    public Mono<Screen> stale(CommandContext context) { ... }
+}
+```
+
+After:
+
+```java
+@Component
+public class OrderCommands {
+
+    @OnCommand(value = "order", description = "Orders", arguments = "buy&{product}")
+    public Mono<Screen> buy(@Parameter("product") String product) { ... }
+
+    @CommandFallback("order")
+    public Mono<Screen> stale(CommandContext context) { ... }
+}
+```
+
+The templates stay the same, so buttons already in chats keep working. In the menu, the command moves after the
+remaining `@BotCommand`s.
+
+## Parameters
+
+A command method can require one or more answers, each a `@Parameter` bound to the `{placeholder}` of its name in
+the method's template:
+
+```java
+@OnCommand(value = "order", description = "Order a product", arguments = "buy&{product}")
+public Mono<SendMessage> buy(@Parameter("product") String product) {
+    return Mono.just(SendMessage.builder().chatId("...").text("buying " + product).build());
 }
 ```
 
@@ -133,27 +277,6 @@ needs durable multi-step state keeps it in its own storage.
 
 An optional parameter (`@Parameter(required = false)`) is asked with a Skip button. Once skipped it is `null`, on
 that step and every later one, and it is not asked again.
-
-Templates are checked when the bot starts. A `@Parameter` with no placeholder of its name, or two methods of one
-command that match the same answers equally (`{a}&{b}` and `{c}&{d}`, or `x&{a}` and `{b}&y`, which both match
-`x&y`), fails startup, naming the command and the method. A placeholder with no `@Parameter` is a slot the method
-reads from `getAnswers()` itself.
-
-When no template matches the answers, the bot asks for them again: "Options … are not supported for command …".
-A `@CommandFallback` method takes those calls instead, such as a tap on a button that was in a chat before its
-command's templates changed:
-
-```java
-@CommandFallback                               // e.g. an old /admin?member&5 button
-public Mono<Screen> stale(User from, CommandContext context) {
-    return roster(from);                       // context.getAnswers() holds what was sent
-}
-```
-
-It takes what a `@CommandMethod` takes, except `@Parameter`s and parameter records, since it has no template to
-bind them. It runs as the command's other methods do, after the guards, and the conversation ends with it. A
-command has at most one.
-Two of them, a method that is also a `@CommandMethod`, or a `@Parameter` on it fails startup.
 
 Inline-keyboard buttons carry their target command as a wire-format string built with
 `CommandBuilder`:
@@ -200,15 +323,15 @@ A parameter can offer options as buttons: listed on the annotation, taken from i
 this conversation by an `OptionsProvider` bean:
 
 ```java
-@CommandMethod(arguments = "size&{size}")
+@OnCommand(value = "pick", description = "Pick", arguments = "size&{size}")
 public SendMessage size(@Parameter(value = "size", rendering = @Rendering(options = {
         @RenderingOption(value = "s", displayValue = "Small"),
         @RenderingOption(value = "m", displayValue = "Medium")}, onlyOptions = true)) String size) { ... }
 
-@CommandMethod(arguments = "color&{color}")
+@OnCommand(value = "pick", arguments = "color&{color}")
 public SendMessage color(@Parameter("color") Color color) { ... }           // an enum offers its constants
 
-@CommandMethod(arguments = "plan&{plan}")
+@OnCommand(value = "pick", arguments = "plan&{plan}")
 public SendMessage plan(@Parameter(value = "plan",
         rendering = @Rendering(optionsProvider = PlanOptions.class, onlyOptions = true)) String plan) { ... }
 
@@ -259,7 +382,7 @@ minute step has no quick row. A parameter's own options take the place of these 
 even with `sessionbot.telegram.quick-answers=false`, which turns off only the defaults:
 
 ```java
-@CommandMethod(arguments = "remind&{at}")
+@OnCommand(value = "alarm", description = "Alarms", arguments = "remind&{at}")
 public SendMessage remind(@Parameter(value = "at", rendering = @Rendering(options = {
         @RenderingOption("08:30"), @RenderingOption("20:30")})) LocalTime at) { ... }
 ```
@@ -297,12 +420,13 @@ public class TaskCommands {
     public Mono<Response> copy(CopyTask action, NewTask task) { ... }
 }
 
-@BotCommand(value = "order", description = "Order a product")
-public class OrderCommand {
+@Component
+public class OrderCommands {
 
     public record Purchase(String product, @Parameter(required = false) Long count) {}
 
-    @CommandMethod(arguments = "buy&{product}&{count}")       // components bind by name
+    @OnCommand(value = "order", description = "Order a product",
+               arguments = "buy&{product}&{count}")          // components bind by name
     public Mono<SendMessage> buy(Purchase purchase) { ... }
 }
 ```
@@ -310,17 +434,17 @@ public class OrderCommand {
 A parameter is such a record when its type is a record that is not a `@CallbackAction` and the parameter has no
 `@Parameter`; with one, the record stays a single answer, converted as before. A component without `@Parameter` is
 a required answer named and shown after the component, with the default renderer. The components take the
-record's place among the method's `@Parameter`s, in their declared order: a `@CommandMethod` binds each to its
-`{placeholder}` by name, and `@OnCommand` and `@OnCallback` ask them in that order, each counting as one
-`@Parameter`. Each is asked, checked against its options and asked again on its own, as a `@Parameter` is; a
+record's place among the method's `@Parameter`s, in their declared order: a template binds each to its
+`{placeholder}` by name, and an `@OnCommand` without `arguments` and an `@OnCallback` ask them in that order, each
+counting as one `@Parameter`. Each is asked, checked against its options and asked again on its own, as a `@Parameter` is; a
 skipped optional component is `null`.
 
 The record is built through its canonical constructor once every component has its answer, so a compact
 constructor can check them together. An exception it throws is the command's error, passed to the
 `ErrorHandler`s as a `BotCommandException`; nothing is asked again.
 
-The answers of an `@OnCommand` or an `@OnCallback` travel in the order of its `@Parameter`s and record
-components, so reordering them, or a record's components, changes which answer a button already in a chat fills.
+The answers of an `@OnCommand` without `arguments` or of an `@OnCallback` travel in the order of its `@Parameter`s
+and record components, so reordering them, or a record's components, changes which answer a button already in a chat fills.
 
 Besides the template, options and `@OnCommand` checks, which apply to each component as to a `@Parameter`, these
 fail startup, naming the command and the method: a component and another answer of one name; an optional
@@ -398,8 +522,8 @@ prompt as a reply to that tap, which Telegram allows for several messages, so it
 
 ### Answers by position
 
-Each answer has a position: its place in the method's template, or for `@OnCommand` and `@OnCallback`, in the order
-of their `@Parameter`s (after an action's components). A prompt remembers the parameter it asks, so its answer goes
+Each answer has a position: its place in the method's template, which for an `@OnCommand` without `arguments` and
+an `@OnCallback` is the order of their `@Parameter`s (after an action's components). A prompt remembers the parameter it asks, so its answer goes
 to that position however far the conversation has gone:
 
 - A tap on an older prompt's button, or a reply to it, changes that answer and keeps the others; the question the
@@ -444,7 +568,7 @@ public class DueRenderer implements ScreenParameterRenderer {
     }
 }
 
-@CommandMethod(arguments = "due&{task}&{due}")
+@OnCommand(value = "task", description = "Tasks", arguments = "due&{task}&{due}")
 public Mono<Response> due(@Parameter("task") Long task,
                           @Parameter(value = "due", rendering = @Rendering(name = "dueRenderer")) LocalDate due) {
     return tasks.setDue(task, due).map(saved -> Response.onCard(cards.task(saved)));
@@ -487,63 +611,6 @@ advances the conversation. In tests, build one with `CommandContext.of(update)`.
 To edit the card a command was started from, use `getOpeningCallbackMessage()`: after a tap on a
 parameter prompt `getCallbackMessage()` is the prompt, which the library deletes once the command has run.
 
-## Commands as methods
-
-A command can also be a method on any bean, annotated `@OnCommand`, with no class of its own:
-
-```java
-@Component
-@Guarded(FamilyOnly.class)                     // on the class, as for @BotCommand and @OnCallback
-public class TrainingCommands {
-
-    @OnCommand(value = "today", description = "Today's training")
-    public Mono<Screen> today(User from) { ... }
-
-    @OnCommand(value = "train", description = "Start a training")    // /train asks for the plan
-    public Mono<Response> train(@Parameter("planCode") String planCode, User from) { ... }
-
-    @OnCommand(value = "start", description = "Join the bot")
-    public Mono<Response> start(User from) { ... }
-
-    @OnCommand("start")                        // /start CODE, from a deep link
-    public Mono<Response> start(@Parameter("code") String code, User from) { ... }
-}
-```
-
-`@OnCommand` takes the name, and `description`, `hidden` and `ephemeral` as `@BotCommand` does. The command is
-like any other: `/help` and the menus list it unless it is hidden, and the `AuthInterceptor`, `permit-commands`,
-guards on the class, renderers, options, return values and injected parameters work as for a `@BotCommand`. It is
-called through the bean, so the bean's proxies apply.
-
-The methods of one bean that share a name are one command, told apart by their number of `@Parameter`s. With no
-answers, the method without `@Parameter`s runs, or else the one with the fewest, which asks for them; with n
-answers, of the methods with at least n `@Parameter`s the one with the fewest. So the bot asks only for the
-parameters of the method it picked: `/start` runs `start(from)`, `/start CODE` runs `start(code, from)` at once, and
-a method with more `@Parameter`s than another is reached only by a button carrying more answers (`/x?a&b`). The
-method is picked again on each update: a rejected answer is asked again with those after it dropped, so with
-`x(a)` and `x(a, b)` a button `/x?BAD&v` ends in `x(a)`. A flow like that is better served by an action (below).
-
-More answers than the most `@Parameter`s any of the command's methods takes are all dropped, and the command
-starts afresh: `/today kitchen` runs `today`, and a button left from when the name was a `@BotCommand` runs or asks
-as `/name` would, never with a value meant for the old command.
-
-The menu lists `/help`, the `@BotCommand`s, then the `@OnCommand` commands: beans in the order the context
-registered them, each bean's commands in the order its methods are declared. The default menu is sent once the
-context has started, so it lists them; so must a per-chat menu (see [Per-chat menus](#per-chat-menus)).
-
-These fail startup, naming the method (`TrainingCommands.train (@OnCommand /train)`):
-
-- a name that is empty or holds whitespace or one of `/@?&#:%`, or, unless `hidden`, is not 1 to 32 lowercase
-  Latin letters, digits or underscores, as Telegram's menu requires;
-- a name taken by `/help`, a `@BotCommand` or another bean's `@OnCommand`, or used as an action key;
-- two methods of one command with the same number of `@Parameter`s, or a method with two `@Parameter`s of one name;
-- methods of one command that differ in `hidden` or `ephemeral`, or give two descriptions (give it on one method,
-  or the same on each);
-- a command in the menu without a description, or with one over 256 characters, as for a `@BotCommand`: give one,
-  shorten it, or `hidden = true`;
-- a method that is also a `@CommandMethod`, a `@CommandFallback` or an `@OnCallback`, or takes a `@CallbackAction`
-  record.
-
 ## Buttons with typed actions
 
 A button can carry a typed action instead of a hand-built command string: a record annotated
@@ -573,7 +640,7 @@ CommandBuilder.action(new OpenBoard(42)).build()   // the same data, for a keybo
 An action travels as a hidden command: its key, then its components as answers in declaration order. A
 tap folds, authorizes (`permit-commands` takes action keys too), runs the guards and asks for the
 handler's `@Parameter`s, after the components, exactly as a tap on a command button does; actions are
-absent from `/help` and the menus. A handler takes what a `@CommandMethod` can and returns what it may,
+absent from `/help` and the menus. A handler takes what an `@OnCommand` method can and returns what it may,
 a `Screen` or a `Response` included.
 Handlers are found once the singletons exist, so a proxied bean (`@Transactional`) is invoked through
 its proxy, and the bot starts polling after they are registered.
@@ -647,7 +714,7 @@ public Screen render(List<ShoppingListView> lists, Map<Long, Integer> pending) {
   `disable_notification`), say for a notice at night: every send of it asks so, including one sent in
   place of a card that cannot be edited. An edit never notifies anyway.
 
-A `@CommandMethod` or `@OnCallback` method returns a `Screen`, meaning "show it on the card", or a
+An `@OnCommand` or `@OnCallback` method returns a `Screen`, meaning "show it on the card", or a
 `Response`, or a `Mono`/`Flux` of either, mixed with the Telegram methods it may return as before; all
 run in order.
 
@@ -885,12 +952,12 @@ public interface CommandGuard {
 }
 ```
 
-Attach a guard to a command directly:
+Attach a guard to a command's bean, which guards every command and action on it:
 
 ```java
+@Component
 @Guarded(AdminGuard.class)
-@BotCommand(value = "admin", description = "Administration")
-public class AdminCommand { /* ... */ }
+public class AdminCommands { /* @OnCommand methods */ }
 ```
 
 or name it once as a meta-annotation:
@@ -901,9 +968,9 @@ or name it once as a meta-annotation:
 @Guarded(AdminGuard.class)
 public @interface AdminOnly { }
 
+@Component
 @AdminOnly
-@BotCommand(value = "admin", description = "Administration")
-public class AdminCommand { /* ... */ }
+public class AdminCommands { /* @OnCommand methods */ }
 ```
 
 Several `@Guarded` found on one command — direct and/or through meta-annotations — combine with
@@ -998,7 +1065,7 @@ until it is quiet for `chat-idle-ttl`, so a bot in many busy groups may need a h
 In a group, a command can run so that only the member who uses it sees it. Mark it in the menu:
 
 ```java
-@BotCommand(value = "balance", description = "My balance", ephemeral = true)
+@OnCommand(value = "balance", description = "My balance", ephemeral = true)
 ```
 
 Telegram marks the command in the group's menu. Picked from the menu, or from the suggestions Telegram shows
