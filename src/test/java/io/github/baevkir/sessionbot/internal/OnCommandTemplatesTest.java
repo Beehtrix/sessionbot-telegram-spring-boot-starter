@@ -109,6 +109,25 @@ class OnCommandTemplatesTest {
     }
 
     @Test
+    void aBranchTypedAfterAWrongOneIsTaken() {
+        var command = command(new ShipCommands(), "ship");
+        var conversation = ConversationState.forCommand(commandWrapper("/ship"));
+        process(command, conversation);
+        conversation.addUpdate(wrap(messageUpdate(2, CHAT_ID, 101, "medium")));
+        assertThat(texts(process(command, conversation))).noneMatch(text -> text.equals("slow"));
+        assertThat(conversation.getState()).isEqualTo(ContextState.progress);
+
+        conversation.addUpdate(wrap(messageUpdate(3, CHAT_ID, 102, "slow")));
+        assertThat(texts(process(command, conversation))).containsExactly("slow");
+    }
+
+    @Test
+    void aTypedBranchWithItsValueIsOneAnswer() {
+        var conversation = ConversationState.forCommand(commandWrapper("/order buy milk"));
+        assertThat(texts(process(order(), conversation))).containsExactly("note:buy milk");
+    }
+
+    @Test
     void aChangedLiteralMovesToItsBranch() {
         var command = order();
         var conversation = ConversationState.forCommand(buttonCommandWrapper("/order?buy"));

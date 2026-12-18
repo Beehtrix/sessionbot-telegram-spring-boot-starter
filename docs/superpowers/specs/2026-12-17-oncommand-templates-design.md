@@ -81,7 +81,8 @@ The check stays where today's `@OnCommand` rule is: at the start of each step, i
 answers written before the update's own (`getCommittedAnswers()`), and only when there are some.
 
 - With a fallback, the fallback runs, and the answers stay as sent.
-- Without one, every answer is dropped, the update's own too, and the command runs as `/name` would. This widens
+- Without one, the earlier answers are dropped and the command runs as `/name` would, with the update's own
+  answers: after a wrong answer, the branch typed next is taken (changed after the final review). This widens
   today's rule, which drops the answers when there are more of them than the most `@Parameter`s. A generated template
   matches any answers up to its length, so for a command without `arguments` the new test gives exactly today's
   result. Literals add the other way of matching nothing: a value no template has at that position.

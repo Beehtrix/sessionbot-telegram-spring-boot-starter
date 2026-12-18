@@ -64,7 +64,9 @@ final class OnCommandChecks {
         fallbackMethods.forEach(method -> {
             var name = AnnotatedElementUtils.findMergedAnnotation(method, CommandFallback.class).value();
             if (name.isEmpty()) {
-                if (botCommandName == null && !commandNames.isEmpty()) {
+                // an @OnCommand that is also a fallback is reported by its own role check
+                if (botCommandName == null && !commandNames.isEmpty()
+                    && !AnnotatedElementUtils.hasAnnotation(method, OnCommand.class)) {
                     throw new IllegalStateException(beanType.getSimpleName() + "." + method.getName()
                         + " (@CommandFallback): name the @OnCommand it falls back for, e.g. @CommandFallback(\""
                         + commandNames.iterator().next() + "\")");

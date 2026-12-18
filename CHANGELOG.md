@@ -6,11 +6,17 @@
 
 - `@OnCommand(arguments = …)` takes a template in `@CommandMethod`'s syntax (#144), so a command's methods can be
   branches picked by a literal (`buy&{product}`, `deliver`). A method without it keeps the template made from its
-  `@Parameter`s, and only those methods must differ in their number of `@Parameter`s. Answers no template matches
-  start the command afresh.
+  `@Parameter`s, and only those methods must differ in their number of `@Parameter`s. Earlier answers no template
+  matches are dropped and the command starts afresh, with the step's own answer, so a branch typed after a wrong
+  one is taken.
 - `@CommandFallback("name")` on a method of the bean that declares `@OnCommand("name")` is that command's fallback
   (#144). It gets the calls no template matches, as a `@BotCommand`'s does. A nameless one still belongs to the
   `@BotCommand` class it is on, which may also give its own name.
+
+### Changed
+
+- A nameless `@CommandFallback` on a bean with `@OnCommand` methods that is no `@BotCommand` fails startup (#144); it
+  was ignored. Name the command it falls back for: `@CommandFallback("name")`.
 
 ### Deprecated
 
@@ -19,7 +25,8 @@
   `@OnCommand(value = "name", arguments = "…")`. The description goes on one method; `hidden` and `ephemeral` go on
   every method. `@Guarded` stays on the class, and `@CommandFallback` becomes `@CommandFallback("name")`. The
   templates stay the same, so buttons already in chats keep working. In the menu, the command moves after the
-  remaining `@BotCommand`s.
+  remaining `@BotCommand`s. A build that fails on warnings (`-Werror`, `failOnWarning`) fails on their removal
+  warnings until it moves, or puts `@SuppressWarnings("removal")` where they are used.
 
 ### Fixed
 

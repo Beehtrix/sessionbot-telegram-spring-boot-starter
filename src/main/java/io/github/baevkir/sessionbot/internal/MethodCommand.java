@@ -13,8 +13,9 @@ import java.lang.reflect.Method;
 import java.util.List;
 
 /**
- * The {@code @OnCommand} methods of one bean that share a name, as one command. Answers no template matches come from
- * a typed command or a button made for an older command, so they are all dropped and the command starts afresh.
+ * The {@code @OnCommand} methods of one bean that share a name, as one command. Earlier answers no template matches
+ * come from a typed command, a button made for an older command or a wrong answer, so unless the command has a
+ * fallback they are dropped and the command starts afresh, with the step's own answers.
  */
 public class MethodCommand extends DispatcherBotCommand {
     private final String origin;
@@ -41,7 +42,7 @@ public class MethodCommand extends DispatcherBotCommand {
     public Publisher<? extends PartialBotApiMethod<?>> process(ConversationState conversation) {
         var committed = conversation.getCommittedAnswers();
         if (!committed.isEmpty() && !dispatcher().hasFallback() && !dispatcher().matches(committed)) {
-            conversation.clearAnswers();
+            conversation.clearCommittedAnswers();
         }
         return super.process(conversation);
     }
@@ -58,7 +59,7 @@ public class MethodCommand extends DispatcherBotCommand {
 
     private static CommandsDispatcher dispatcher(Object bean, String name, List<Method> methods, Method fallback,
                                                  ApplicationContext applicationContext, boolean resolveBeans) {
-        // before the dispatcher, whose matcher cannot hold two methods with one number of @Parameters
+        // before the dispatcher, whose matcher reports two methods of one @Parameter count only as one template
         OnCommandChecks.check(ClassUtils.getUserClass(AopUtils.getTargetClass(bean)), name, methods);
         var declarations = methods.stream().map(MethodCommand::declaration).toList();
         var description = declarations.stream()

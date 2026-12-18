@@ -31,10 +31,10 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * Finds the {@link OnCommand} and {@link OnCallback} methods of every bean once the singletons exist, as
- * {@code @EventListener} methods are found. It registers the commands, a {@link MethodCommand} for each name of a
- * bean, in bean order and then in the order the bean's class declares them, and then each action as an
- * {@link ActionCommand}. A misdeclared method fails startup, naming it.
+ * Finds the {@link OnCommand}, {@link CommandFallback} and {@link OnCallback} methods of every bean once the
+ * singletons exist, as {@code @EventListener} methods are found. It registers the commands, a {@link MethodCommand}
+ * for each name of a bean with its named fallback, in bean order and then in the order the bean's class declares
+ * them, and then each action as an {@link ActionCommand}. A misdeclared method fails startup, naming it.
  */
 @Slf4j
 public class HandlerMethods implements SmartInitializingSingleton {

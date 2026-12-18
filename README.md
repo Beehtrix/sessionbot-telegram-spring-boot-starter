@@ -166,10 +166,15 @@ on each update: a rejected answer is asked again with those after it dropped, so
 
 ### When no template matches
 
-Answers no template matches are all dropped, and the command runs as `/name` would: `/today kitchen` runs `today`,
-and a button left in a chat from before the templates changed runs or asks afresh, never with a value meant for an
-older method. A command with no method for no answers, its templates all starting with a literal, then asks for the
-answers: "Options … are not supported for command …".
+Answers no template matches are dropped, and the command runs as `/name` would: `/today kitchen` runs `today`, and
+a button left in a chat from before the templates changed runs or asks afresh, never with a value meant for an older
+method. A command with no method for no answers, its templates all starting with a literal, then asks for the
+answers: "Options … are not supported for command …". The answer a person gives next is kept, so a branch typed
+after a wrong one is taken.
+
+Text typed after a command is one answer: `/order buy milk` is the answer `buy milk`, which matches no literal. Like
+a button that puts an unknown value where a template has a literal, it goes to a method without `arguments` whose
+placeholder takes it, if the command has one. Type `/order buy`, then the product, or use a button.
 
 A `@CommandFallback` method takes those calls instead, with the answers as they came:
 

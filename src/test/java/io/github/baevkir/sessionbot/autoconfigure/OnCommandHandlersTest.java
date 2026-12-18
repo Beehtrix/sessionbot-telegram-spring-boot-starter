@@ -243,6 +243,30 @@ class OnCommandHandlersTest {
     }
 
     @Test
+    void aCommandThatIsAlsoANamelessFallbackFailsOnItsRole() {
+        activeRunner.withBean(CommandAndNamelessFallback.class).run(context -> assertFails(context,
+            "(@OnCommand /list)", "it is also a @CommandFallback; a method has one role"));
+    }
+
+    @Test
+    void aNamedFallbackThatIsAlsoACommandMethodFails() {
+        activeRunner.withBean(FallbackAndCommandMethod.class).run(context -> assertFails(context,
+            "(@CommandFallback /order)", "it is also a @CommandMethod"));
+    }
+
+    @Test
+    void aNamedFallbackTakingAParameterFails() {
+        activeRunner.withBean(FallbackWithParameter.class)
+            .run(context -> assertFails(context, "the @CommandFallback takes no @Parameter"));
+    }
+
+    @Test
+    void aBotCommandFallbackNamedForAnotherCommandFails() {
+        activeRunner.withBean(LegacyWithOtherFallback.class).run(context -> assertFails(context,
+            "(@CommandFallback /other)", "its bean declares no @OnCommand /other"));
+    }
+
+    @Test
     void aBotCommandMayNameItsOwnFallback() {
         activeRunner.withBean(LegacyCommand.class).run(context -> {
             assertThat(context).hasNotFailed();
@@ -494,6 +518,56 @@ class OnCommandHandlersTest {
         }
 
         @CommandFallback("legacy")
+        public SendMessage stale() {
+            return reply("stale");
+        }
+    }
+
+    public static class CommandAndNamelessFallback {
+
+        @OnCommand(value = "list", description = "List")
+        @CommandFallback
+        public SendMessage list() {
+            return reply("list");
+        }
+    }
+
+    public static class FallbackAndCommandMethod {
+
+        @OnCommand(value = "order", description = "Orders")
+        public SendMessage order() {
+            return reply("order");
+        }
+
+        @CommandFallback("order")
+        @CommandMethod
+        public SendMessage stale() {
+            return reply("stale");
+        }
+    }
+
+    public static class FallbackWithParameter {
+
+        @OnCommand(value = "order", description = "Orders")
+        public SendMessage order() {
+            return reply("order");
+        }
+
+        @CommandFallback("order")
+        public SendMessage stale(@Parameter("item") String item) {
+            return reply("stale:" + item);
+        }
+    }
+
+    @BotCommand(value = "legacy", description = "Legacy")
+    public static class LegacyWithOtherFallback {
+
+        @CommandMethod(arguments = "go")
+        public SendMessage go() {
+            return reply("go");
+        }
+
+        @CommandFallback("other")
         public SendMessage stale() {
             return reply("stale");
         }

@@ -7,8 +7,9 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Marks a bean method as a command. It takes what a {@code @CommandMethod} can, its {@link Parameter}s asked in
- * template order. The methods of one bean that share a name are one command, matched by their templates.
+ * Marks a bean method as a command. It takes {@link Parameter}s, asked in template order, parameter records and the
+ * injected types ({@code User}, {@code Update}, {@code CommandContext}, …). The methods of one bean that share a name
+ * are one command, matched by their templates.
  */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)
@@ -30,8 +31,8 @@ public @interface OnCommand {
     boolean ephemeral() default false;
 
     /**
-     * The template, in {@code @CommandMethod}'s syntax: literals and {@code {placeholder}}s joined by {@code &}.
-     * Empty: one placeholder per {@code @Parameter}, in declaration order.
+     * The template: literals and {@code {placeholder}}s joined by {@code &}, such as {@code buy&{product}}. Empty: one
+     * placeholder per {@code @Parameter}, in declaration order.
      */
     String arguments() default "";
 }

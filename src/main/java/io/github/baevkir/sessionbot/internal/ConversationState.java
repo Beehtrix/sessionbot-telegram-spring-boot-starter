@@ -217,6 +217,12 @@ public final class ConversationState implements CommandContext {
         return this;
     }
 
+    /** Drops the answers written so far; the latest update's are still to be written. */
+    public ConversationState clearCommittedAnswers() {
+        answers.clear();
+        return this;
+    }
+
     /** Asks the parameter at {@code position} in this step, even if it is answered. */
     public ConversationState requestAsk(int position) {
         this.requestedPosition = position;
