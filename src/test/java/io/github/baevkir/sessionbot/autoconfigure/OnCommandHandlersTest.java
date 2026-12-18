@@ -23,9 +23,15 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.beans.factory.support.AbstractBeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
+import org.springframework.core.PriorityOrdered;
+import org.springframework.core.annotation.Order;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.commands.SetMyCommands;
@@ -67,13 +73,121 @@ class OnCommandHandlersTest {
     }
 
     @Test
-    void theMenuOrderIsBeanThenDeclarationOrder() {
-        activeRunner.withBean(OrderBotCommand.class).withBean(DeclaredOrder.class).withBean(SecondBean.class)
+    void bothKindsFollowTheBeanOrder() {
+        activeRunner.withBean(DeclaredOrder.class).withBean(OrderBotCommand.class).withBean(SecondBean.class)
             .run(context -> {
                 assertThat(context).hasNotFailed();
                 assertThat(identifiers(context.getBean(CommandsFactory.class)))
-                    .containsExactly("help", "order", "zeta", "alpha", "mid", "beta");
+                    .containsExactly("help", "zeta", "alpha", "mid", "order", "beta");
             });
+    }
+
+    @Test
+    void helpAndTheDefaultMenuFollowTheOrder() {
+        activeRunner.withBean(DeclaredOrder.class).withBean(OrderBotCommand.class).withBean(SecondBean.class)
+            .run(context -> {
+                assertThat(context).hasNotFailed();
+                var handler = context.getBean(TelegramUpdateHandler.class);
+                assertThat(texts(handler.handleUpdates(Flux.just(commandWrapper("/help")))))
+                    .singleElement().asString()
+                    .containsSubsequence("/zeta", "/alpha", "/mid", "/order", "/beta");
+                var sent = ArgumentCaptor.forClass(SetMyCommands.class);
+                verify(context.getBean(TelegramClient.class)).execute(sent.capture());
+                assertThat(sent.getValue().getCommands()).extracting(command -> command.getCommand())
+                    .containsExactly("help", "zeta", "alpha", "mid", "order", "beta");
+            });
+    }
+
+    @Test
+    void anOrderOnTheClassComesFirst() {
+        activeRunner.withBean(DeclaredOrder.class).withBean(OrderedBotCommand.class).withBean(OrderedCommands.class)
+            .run(context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(identifiers(context.getBean(CommandsFactory.class)))
+                    .containsExactly("help", "first", "second", "zeta", "alpha", "mid");
+            });
+    }
+
+    @Test
+    void anOrderedInstanceTakesItsPlace() {
+        activeRunner.withBean(DeclaredOrder.class).withBean(OrderedInstance.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(identifiers(context.getBean(CommandsFactory.class)))
+                .containsExactly("help", "early", "zeta", "alpha", "mid");
+        });
+    }
+
+    @Test
+    void anOrderOnTheBeanMethodPlacesItsBean() {
+        activeRunner.withBean(DeclaredOrder.class).withUserConfiguration(OrderedBeanConfiguration.class)
+            .run(context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(identifiers(context.getBean(CommandsFactory.class)))
+                    .containsExactly("help", "beta", "zeta", "alpha", "mid");
+            });
+    }
+
+    /** The way an app moves a bean it does not own, a starter's. */
+    @Test
+    void anOrderOnTheDefinitionPlacesItsBean() {
+        activeRunner.withBean(DeclaredOrder.class).withBean("secondBean", SecondBean.class, SecondBean::new)
+            .withInitializer(context -> context.addBeanFactoryPostProcessor(beanFactory -> beanFactory
+                .getBeanDefinition("secondBean").setAttribute(AbstractBeanDefinition.ORDER_ATTRIBUTE, 1)))
+            .run(context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(identifiers(context.getBean(CommandsFactory.class)))
+                    .containsExactly("help", "beta", "zeta", "alpha", "mid");
+            });
+    }
+
+    @Test
+    void aPriorityOrderedBeanComesBeforeOrderedOnes() {
+        activeRunner.withBean(OrderedCommands.class).withBean(PriorityInstance.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(identifiers(context.getBean(CommandsFactory.class))).containsExactly("help", "urgent", "first");
+        });
+    }
+
+    @Test
+    void aBotCommandClassListsItsOwnCommandFirst() {
+        activeRunner.withBean(DeclaredOrder.class).withBean(CommandWithMethod.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(identifiers(context.getBean(CommandsFactory.class)))
+                .containsExactly("help", "zeta", "alpha", "mid", "kit", "extra");
+        });
+    }
+
+    @Test
+    void aProxiedOrderedBeanKeepsItsPlace() {
+        activeRunner.withBean(DeclaredOrder.class)
+            .withBean("orderedCommands", OrderedCommands.class,
+                () -> (OrderedCommands) proxied(new OrderedCommands(), new AtomicInteger()))
+            .run(context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(identifiers(context.getBean(CommandsFactory.class)))
+                    .containsExactly("help", "first", "zeta", "alpha", "mid");
+            });
+    }
+
+    /** A singleton registered without a definition comes after the beans that have one. */
+    @Test
+    void aSingletonWithoutADefinitionIsListed() {
+        activeRunner
+            .withInitializer(context -> context.getBeanFactory().registerSingleton("manualSecond", new SecondBean()))
+            .withBean(DeclaredOrder.class)
+            .run(context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(identifiers(context.getBean(CommandsFactory.class)))
+                    .containsExactly("help", "zeta", "alpha", "mid", "beta");
+            });
+    }
+
+    @Test
+    void botCommandsAloneKeepTheirOrder() {
+        activeRunner.withBean(OrderBotCommand.class).withBean(LegacyCommand.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(identifiers(context.getBean(CommandsFactory.class))).containsExactly("help", "order", "legacy");
+        });
     }
 
     /** Their names and counts give both one place; the command name orders them, as no JVM keeps their order. */
@@ -372,6 +486,61 @@ class OnCommandHandlersTest {
         @OnCommand(value = "beta", description = "Beta")
         public SendMessage beta() {
             return reply("beta");
+        }
+    }
+
+    @Order(1)
+    public static class OrderedCommands {
+
+        @OnCommand(value = "first", description = "First")
+        public SendMessage first() {
+            return reply("first");
+        }
+    }
+
+    @Order(2)
+    @BotCommand(value = "second", description = "Second")
+    public static class OrderedBotCommand {
+
+        @CommandMethod
+        public SendMessage second() {
+            return reply("second");
+        }
+    }
+
+    public static class OrderedInstance implements Ordered {
+
+        @Override
+        public int getOrder() {
+            return 0;
+        }
+
+        @OnCommand(value = "early", description = "Early")
+        public SendMessage early() {
+            return reply("early");
+        }
+    }
+
+    public static class PriorityInstance implements PriorityOrdered {
+
+        @Override
+        public int getOrder() {
+            return 100;
+        }
+
+        @OnCommand(value = "urgent", description = "Urgent")
+        public SendMessage urgent() {
+            return reply("urgent");
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    public static class OrderedBeanConfiguration {
+
+        @Bean
+        @Order(1)
+        public SecondBean orderedSecondBean() {
+            return new SecondBean();
         }
     }
 

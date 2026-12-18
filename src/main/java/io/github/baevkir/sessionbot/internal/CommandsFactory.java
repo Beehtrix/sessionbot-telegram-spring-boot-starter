@@ -33,8 +33,8 @@ public class CommandsFactory {
     }
 
     /**
-     * Registers the {@code @OnCommand} commands after the {@code @BotCommand}s, failing startup when a name is taken;
-     * {@link #getCommands()} and {@code /help} list them, in this order.
+     * Registers the {@code @OnCommand} commands, failing startup when a name is taken; {@link #getCommands()} and
+     * {@code /help} list them.
      */
     public void registerCommands(Collection<MethodCommand> commands) {
         commands.forEach(command -> {
@@ -53,6 +53,14 @@ public class CommandsFactory {
             // the list HelpCommand was built with, so /help lists the command too
             botCommands.add(command);
         });
+    }
+
+    /**
+     * Puts the commands in this order of names, the one {@code /help} and the menus list; a command it does not name
+     * goes after them.
+     */
+    public void orderCommands(List<String> names) {
+        botCommands.sort(Comparator.comparingInt(command -> position(names, command.getCommandIdentifier())));
     }
 
     /** Registers the actions as hidden commands, failing startup when a key is taken; they stay out of {@link #getCommands()}. */
@@ -97,5 +105,10 @@ public class CommandsFactory {
         commands.add(helpCommand);
         commands.addAll(botCommands);
         return Collections.unmodifiableList(commands);
+    }
+
+    private static int position(List<String> names, String name) {
+        var index = names.indexOf(name);
+        return index < 0 ? Integer.MAX_VALUE : index;
     }
 }
