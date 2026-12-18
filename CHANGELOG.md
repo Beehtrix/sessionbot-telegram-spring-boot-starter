@@ -17,10 +17,11 @@
 
 - A nameless `@CommandFallback` on a bean with `@OnCommand` methods that is no `@BotCommand` fails startup (#144); it
   was ignored. Name the command it falls back for: `@CommandFallback("name")`.
-- `/help` and the menus list the commands of both kinds in one order (#167): the beans in Spring's order
-  (`@Order`, `@Priority` or `Ordered`, then registration), each bean's commands in declaration order. The
-  `@OnCommand` commands were listed after every `@BotCommand`. An app with one kind of command and no order on its
-  command beans keeps its menu. Put `@Order` on a bean to move its commands.
+- `/help` and the menus list the commands of both kinds in one order (#167): the beans as Spring orders an injected
+  `List` (`@Order`, `@Priority`, `Ordered` or the definition's order attribute, then registration), each bean's
+  commands in declaration order. The `@OnCommand` commands were listed after every `@BotCommand`. An app with one
+  kind of command and no order on its command beans keeps its menu. A starter places its commands with `@Order` on
+  its bean; an app moves a bean it does not own with the order attribute of its definition.
 
 ### Deprecated
 

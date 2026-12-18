@@ -191,12 +191,26 @@ do, after the guards, and the conversation ends with it. A command has at most o
 
 ### The menu
 
-The menu lists `/help`, then each bean's commands, the beans in Spring's order: `@Order` or `@Priority` on the
-`@Bean` method or the class, or `Ordered`, first, then the order the context registered them in. A bean's commands
-keep the order its methods are declared in. A `@BotCommand` class (deprecated, see [Migrating from
-`@BotCommand`](#migrating-from-botcommand)) lists its own command first. To place a starter's commands, put `@Order`
-on its bean. The default menu is sent once the context has started, so it lists them; so must a per-chat menu (see
-[Per-chat menus](#per-chat-menus)).
+The menu lists `/help`, then each bean's commands, the beans as Spring orders the beans it injects as a `List`.
+Beans with an order come first, by that order: `@Order` or `@Priority` on the `@Bean` method or on the class,
+`Ordered`, or the order attribute of the bean's definition. The rest, and ties, follow in the order the context
+registered them, so an app's own beans come before the ones a starter auto-configures. A bean's commands keep the
+order its methods are declared in. A `@BotCommand` class (deprecated, see [Migrating from
+`@BotCommand`](#migrating-from-botcommand)) lists its own command first.
+
+A starter places its commands with `@Order` on its bean. An app moves a bean it does not own by setting the order
+attribute on its definition, in a `BeanFactoryPostProcessor`:
+
+```java
+@Bean
+static BeanFactoryPostProcessor adminCommandsFirst() {
+    return beanFactory -> beanFactory.getBeanDefinition("adminCommands")
+        .setAttribute(AbstractBeanDefinition.ORDER_ATTRIBUTE, 0);
+}
+```
+
+The default menu is sent once the context has started, so it lists them; so must a per-chat menu (see [Per-chat
+menus](#per-chat-menus)).
 
 A command in the menu (any command not `hidden`) needs a description of at most 256 characters and a name of 1 to
 32 lowercase Latin letters, digits or underscores, since Telegram refuses the whole menu for one entry it does not

@@ -43,13 +43,15 @@ starter's. The goal: a command keeps its place when it moves, and an app can pla
 
 ## Design
 
-- A bean's order is `AnnotationAwareOrderComparator.INSTANCE.getOrder(bean, sourceProvider)` (public in Spring 7.1).
-  The sources are the bean definition's resolved factory method, plus its target type when it differs from the
-  bean's class, as Spring's own `FactoryAwareOrderSourceProvider` does for an injected `List`. A singleton
-  registered without a definition is ordered by its instance alone.
+- A bean's order is `DefaultListableBeanFactory.getOrder(beanName, bean)`, public since Spring 7.0. It runs Spring's
+  own lookup for an injected `List`: the definition's order attribute, the `@Bean` method, the target type, then
+  the instance. A `PriorityOrdered` bean comes before the rest, as in Spring's comparator. A singleton registered
+  without a definition is ordered by its instance alone. The review changed this: the first version copied the
+  lookup from an older Spring and missed the definition's order attribute, which is how an app moves a starter's
+  bean.
 - `HandlerMethods.afterSingletonsInstantiated`:
-  - keeps a `CommandBean(order, names)` for each bean that is a `@BotCommand` or has `@OnCommand` methods;
-  - after the walk, sorts them stably by order and flattens the names;
+  - keeps a `CommandBean(priority, order, names)` for each bean that is a `@BotCommand` or has `@OnCommand` methods;
+  - after the walk, sorts them stably, `PriorityOrdered` first, then by order, and flattens the names;
   - calls `registerCommands(commands)`, then `orderCommands(names)`.
 - `CommandsFactory.orderCommands(List<String> names)` sorts the list `HelpCommand` was built with stably, by each
   command's position in `names`. A command it does not name keeps its relative order after the named ones.
@@ -74,7 +76,9 @@ starter's. The goal: a command keeps its place when it moves, and an app can pla
 - **Both kinds:** a mixed app follows registration order, and `/help` and the default menu show the same order.
 - **Order on the class:** `@Order` on an `@OnCommand` bean and on a `@BotCommand` class moves them up.
 - **`Ordered`:** an `Ordered` bean takes its place.
-- **`@Order` on a `@Bean` method** places its bean.
+- **`@Order` on a `@Bean` method** places its bean, and so does the definition's order attribute set by a
+  `BeanFactoryPostProcessor`.
+- **`PriorityOrdered`:** such a bean comes before an `@Order(1)` one.
 - **One bean, both kinds:** a `@BotCommand` class with `@OnCommand` methods lists its own command first, at its bean's
   place.
 - **Proxies and plain singletons:** a CGLIB-proxied bean keeps the `@Order` on its class, and a singleton registered
