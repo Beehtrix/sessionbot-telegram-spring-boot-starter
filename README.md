@@ -191,10 +191,12 @@ do, after the guards, and the conversation ends with it. A command has at most o
 
 ### The menu
 
-The menu lists `/help`, the `@BotCommand`s (deprecated, see [Migrating from
-`@BotCommand`](#migrating-from-botcommand)), then the `@OnCommand` commands: beans in the order the context
-registered them, each bean's commands in the order its methods are declared. The default menu is sent once the
-context has started, so it lists them; so must a per-chat menu (see [Per-chat menus](#per-chat-menus)).
+The menu lists `/help`, then each bean's commands, the beans in Spring's order: `@Order` or `@Priority` on the
+`@Bean` method or the class, or `Ordered`, first, then the order the context registered them in. A bean's commands
+keep the order its methods are declared in. A `@BotCommand` class (deprecated, see [Migrating from
+`@BotCommand`](#migrating-from-botcommand)) lists its own command first. To place a starter's commands, put `@Order`
+on its bean. The default menu is sent once the context has started, so it lists them; so must a per-chat menu (see
+[Per-chat menus](#per-chat-menus)).
 
 A command in the menu (any command not `hidden`) needs a description of at most 256 characters and a name of 1 to
 32 lowercase Latin letters, digits or underscores, since Telegram refuses the whole menu for one entry it does not
@@ -259,8 +261,8 @@ public class OrderCommands {
 }
 ```
 
-The templates stay the same, so buttons already in chats keep working. In the menu, the command moves after the
-remaining `@BotCommand`s.
+The templates stay the same, so buttons already in chats keep working, and the command keeps its place in the
+menu.
 
 ## Parameters
 

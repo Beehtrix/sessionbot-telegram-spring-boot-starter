@@ -17,6 +17,10 @@
 
 - A nameless `@CommandFallback` on a bean with `@OnCommand` methods that is no `@BotCommand` fails startup (#144); it
   was ignored. Name the command it falls back for: `@CommandFallback("name")`.
+- `/help` and the menus list the commands of both kinds in one order (#167): the beans in Spring's order
+  (`@Order`, `@Priority` or `Ordered`, then registration), each bean's commands in declaration order. The
+  `@OnCommand` commands were listed after every `@BotCommand`. An app with one kind of command and no order on its
+  command beans keeps its menu. Put `@Order` on a bean to move its commands.
 
 ### Deprecated
 
@@ -24,9 +28,9 @@
   make the class a `@Component`, and turn each `@CommandMethod(arguments = "…")` into
   `@OnCommand(value = "name", arguments = "…")`. The description goes on one method; `hidden` and `ephemeral` go on
   every method. `@Guarded` stays on the class, and `@CommandFallback` becomes `@CommandFallback("name")`. The
-  templates stay the same, so buttons already in chats keep working. In the menu, the command moves after the
-  remaining `@BotCommand`s. A build that fails on warnings (`-Werror`, `failOnWarning`) fails on their removal
-  warnings until it moves, or puts `@SuppressWarnings("removal")` where they are used.
+  templates stay the same, so buttons already in chats keep working, and the command keeps its place in the menu. A
+  build that fails on warnings (`-Werror`, `failOnWarning`) fails on their removal warnings until it moves, or puts
+  `@SuppressWarnings("removal")` where they are used.
 
 ### Fixed
 
