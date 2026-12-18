@@ -43,6 +43,20 @@ class CommandsFactoryTest {
     }
 
     @Test
+    void ordersTheCommandsHelpListsAndLeavesTheUnnamedLast() {
+        var help = new HelpCommand(List.of(command("a"), command("b"), command("c")), Fixtures.labels(Locale.ENGLISH));
+        var factory = new CommandsFactory(help, help.getBotCommands());
+        factory.start();
+
+        factory.orderCommands(List.of("c", "a"));
+
+        assertThat(factory.getCommands()).extracting(RegisteredCommand::getCommandIdentifier)
+            .containsExactly("help", "c", "a", "b");
+        assertThat(help.getBotCommands()).extracting(RegisteredCommand::getCommandIdentifier)
+            .containsExactly("c", "a", "b");
+    }
+
+    @Test
     void anActionIsFoundButNotListed() {
         var factory = factory(List.of(command("order")));
         var action = action("sb", "OpenBoard (handled by BoardActions.open)");
