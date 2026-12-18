@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.annotation.BotCommand;
 import io.github.baevkir.sessionbot.annotation.CommandFallback;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
 import io.github.baevkir.sessionbot.CommandContext;
@@ -7,6 +8,7 @@ import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.aop.support.AopUtils;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.StringUtils;
 import reactor.util.function.Tuple2;
@@ -26,6 +28,7 @@ public class MethodMatcher {
     /** The {@code @CommandFallback} method; {@code null} when the command has none. */
     private MethodDescriptor fallback;
 
+    @SuppressWarnings("removal")
     public static MethodMatcher create(Object command) {
         // Read metadata from the user class: an AOP proxy (CGLIB or JDK) does not carry the annotations.
         // The method is then resolved against the proxy, so its advice still runs on invocation.
@@ -59,16 +62,26 @@ public class MethodMatcher {
     }
 
     /**
-     * The {@code @OnCommand} methods of one command: each one's template is a placeholder for each of its
-     * {@code @Parameter}s in declaration order. No two may take the same number of them.
+     * The {@code @OnCommand} methods of one command: each one's template is its {@code arguments}, else a placeholder
+     * for each of its {@code @Parameter}s in declaration order. Fails on two methods with one template. The
+     * {@code fallback}, {@code null} when there is none, has no template.
      */
-    public static MethodMatcher forCommand(Object bean, List<Method> methods) {
+    public static MethodMatcher forCommand(Object bean, String name, List<Method> methods, Method fallback) {
         var descriptors = new LinkedHashMap<String, MethodDescriptor>();
         methods.forEach(method -> {
-            var descriptor = generated(bean, method, 0);
-            descriptors.put(descriptor.getArguments(), descriptor);
+            var arguments = MethodCommand.declaration(method).arguments();
+            var descriptor = StringUtils.hasText(arguments)
+                ? describe(bean, method, arguments)
+                : generated(bean, method, 0);
+            var other = descriptors.putIfAbsent(descriptor.getArguments(), descriptor);
+            if (other != null) {
+                var beanType = ClassUtils.getUserClass(AopUtils.getTargetClass(bean)).getSimpleName();
+                throw new IllegalStateException(beanType + "." + other.getMethod().getName() + " and " + beanType + "."
+                    + method.getName() + " (@OnCommand /" + name + ") both have the template '"
+                    + descriptor.getArguments() + "'; give each method its own");
+            }
         });
-        return new MethodMatcher(descriptors, null);
+        return new MethodMatcher(descriptors, fallback == null ? null : describe(bean, fallback, ""));
     }
 
     /** The {@code @CommandMethod}s, the fallback not among them. */
@@ -155,10 +168,20 @@ public class MethodMatcher {
         return builder.parameters(parameters).build();
     }
 
-    /** The command's one {@code @CommandFallback} method, without a template; fails on two, or on a command method. */
+    /**
+     * The command's one {@code @CommandFallback} method, nameless or named after the command, without a template;
+     * fails on two, or on a command method.
+     */
+    @SuppressWarnings("removal")
     private static MethodDescriptor fallback(Object command, Class<?> commandType) {
+        var botCommand = AnnotatedElementUtils.findMergedAnnotation(commandType, BotCommand.class);
+        var commandName = botCommand == null ? "" : botCommand.value();
         var fallbacks = Arrays.stream(commandType.getMethods())
             .filter(method -> method.isAnnotationPresent(CommandFallback.class))
+            .filter(method -> {
+                var named = method.getAnnotation(CommandFallback.class).value();
+                return named.isEmpty() || named.equals(commandName);
+            })
             .toList();
         if (fallbacks.size() > 1) {
             throw new IllegalStateException(commandType.getSimpleName() + " has more than one @CommandFallback method: "

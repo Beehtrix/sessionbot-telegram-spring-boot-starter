@@ -32,6 +32,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@SuppressWarnings("removal")
 class CommandsDispatcherTest {
 
     private AnnotationConfigApplicationContext context;

@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @DisplayName("commands wrapped in AOP proxies (@Transactional, @PreAuthorize, ...)")
+@SuppressWarnings("removal")
 class ProxiedCommandTest {
 
     private AnnotationConfigApplicationContext context;

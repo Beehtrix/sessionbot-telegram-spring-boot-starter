@@ -12,6 +12,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@SuppressWarnings("removal")
 class MethodMatcherTest {
 
     private final MethodMatcher orderMatcher = MethodMatcher.create(new OrderCommand());

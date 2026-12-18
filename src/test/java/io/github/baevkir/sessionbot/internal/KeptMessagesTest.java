@@ -19,6 +19,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** What a conversation deletes when its command has run, with kept prompts among its prompts. */
+@SuppressWarnings("removal")
 class KeptMessagesTest {
 
     private static final String CHAT = String.valueOf(Fixtures.CHAT_ID);

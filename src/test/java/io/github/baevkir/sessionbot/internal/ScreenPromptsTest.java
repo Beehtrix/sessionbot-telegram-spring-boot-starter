@@ -43,6 +43,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** Parameters prompted for with a screen, end to end through the update handler in a private chat. */
+@SuppressWarnings("removal")
 class ScreenPromptsTest {
 
     private AnnotationConfigApplicationContext springContext;

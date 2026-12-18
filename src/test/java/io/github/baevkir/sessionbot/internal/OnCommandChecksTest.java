@@ -19,6 +19,7 @@ import java.util.Arrays;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@SuppressWarnings("removal")
 class OnCommandChecksTest {
     private static final String CHARACTERS_64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -132,6 +133,31 @@ class OnCommandChecksTest {
     @Test
     void anOptionsMistakeFailsAsForACommandMethod() {
         assertFails(new OnlyOptionsWithoutOptions(), "pick", "'choice'");
+    }
+
+    @Test
+    void aTemplateWithoutAParametersPlaceholderFails() {
+        assertFails(new UnplacedParameter(), "x", "buy", "{product}");
+    }
+
+    @Test
+    void aRecordWhoseComponentsTheTemplateLacksFails() {
+        assertFails(new UnplacedRecord(), "x", "deliver", "{street}");
+    }
+
+    @Test
+    void twoTemplatesThatTieFail() {
+        assertFails(new TiedTemplates(), "x", "equally");
+    }
+
+    @Test
+    void theSameTemplateTwiceFails() {
+        assertFails(new SameTemplate(), "x", "both have the template 'buy&{product}'");
+    }
+
+    @Test
+    void templatedMethodsMayShareAParameterCount() {
+        assertThat(command(new SharedCount(), "x").getCommandIdentifier()).isEqualTo("x");
     }
 
     private MethodCommand command(Object bean, String name) {
@@ -290,6 +316,51 @@ class OnCommandChecksTest {
     public static class OnlyOptionsWithoutOptions {
         @OnCommand(value = "pick", description = "Pick")
         public void pick(@Parameter(value = "choice", rendering = @Rendering(onlyOptions = true)) String choice) {
+        }
+    }
+
+    public record Delivery(String street, String note) {
+    }
+
+    public static class UnplacedParameter {
+        @OnCommand(value = "x", description = "X", arguments = "buy")
+        public void buy(@Parameter("product") String product) {
+        }
+    }
+
+    public static class UnplacedRecord {
+        @OnCommand(value = "x", description = "X", arguments = "deliver")
+        public void deliver(Delivery delivery) {
+        }
+    }
+
+    public static class TiedTemplates {
+        @OnCommand(value = "x", description = "X", arguments = "x&{a}")
+        public void first(@Parameter("a") String first) {
+        }
+
+        @OnCommand(value = "x", arguments = "{b}&y")
+        public void second(@Parameter("b") String second) {
+        }
+    }
+
+    public static class SameTemplate {
+        @OnCommand(value = "x", description = "X", arguments = "buy&{product}")
+        public void first(@Parameter("product") String product) {
+        }
+
+        @OnCommand(value = "x", arguments = "buy&{product}")
+        public void second(@Parameter("product") String product) {
+        }
+    }
+
+    public static class SharedCount {
+        @OnCommand(value = "x", description = "X", arguments = "buy&{product}")
+        public void buy(@Parameter("product") String product) {
+        }
+
+        @OnCommand(value = "x", arguments = "sell&{product}")
+        public void sell(@Parameter("product") String product) {
         }
     }
 }

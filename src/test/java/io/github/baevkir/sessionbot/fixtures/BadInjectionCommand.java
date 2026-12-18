@@ -8,6 +8,7 @@ import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import java.time.LocalDate;
 
 @BotCommand(value = "badinject", description = "Unsupported auto-injection fixture")
+@SuppressWarnings("removal")
 public class BadInjectionCommand {
 
     // 'when' is neither @Parameter-annotated nor a supported auto-injection type (Update/UpdateWrapper/User/String chatId/DynamicParameters/CommandContext).

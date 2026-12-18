@@ -13,6 +13,7 @@ import reactor.core.publisher.Mono;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@SuppressWarnings("removal")
 class DispatcherBotCommandGuardsTest {
 
     public static class AllowGuard implements CommandGuard {

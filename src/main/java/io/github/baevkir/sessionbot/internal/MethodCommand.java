@@ -13,31 +13,36 @@ import java.lang.reflect.Method;
 import java.util.List;
 
 /**
- * The {@code @OnCommand} methods of one bean that share a name, as one command. More answers than the most
- * {@code @Parameter}s any of them takes come from a typed command or a button made for an older command, so they
- * are all dropped and the command starts afresh.
+ * The {@code @OnCommand} methods of one bean that share a name, as one command. Earlier answers no template matches
+ * come from a typed command, a button made for an older command or a wrong answer, so unless the command has a
+ * fallback they are dropped and the command starts afresh, with the step's own answers.
  */
 public class MethodCommand extends DispatcherBotCommand {
     private final String origin;
-    private final int mostParameters;
 
-    /**
-     * {@code methods} are the bean class's own {@code @OnCommand(name)} methods; they are invoked through
-     * {@code bean}, so its proxies apply.
-     */
     public MethodCommand(Object bean, String name, List<Method> methods, ApplicationContext applicationContext,
                          boolean resolveBeans) {
-        super(bean, dispatcher(bean, name, methods, applicationContext, resolveBeans), applicationContext,
+        this(bean, name, methods, null, applicationContext, resolveBeans);
+    }
+
+    /**
+     * {@code methods} are the bean class's own {@code @OnCommand(name)} methods and {@code fallback} its
+     * {@code @CommandFallback(name)}, {@code null} when it has none; they are invoked through {@code bean}, so its
+     * proxies apply.
+     */
+    public MethodCommand(Object bean, String name, List<Method> methods, Method fallback,
+                         ApplicationContext applicationContext, boolean resolveBeans) {
+        super(bean, dispatcher(bean, name, methods, fallback, applicationContext, resolveBeans), applicationContext,
             resolveBeans);
         this.origin = ClassUtils.getUserClass(AopUtils.getTargetClass(bean)).getSimpleName() + "."
             + methods.getFirst().getName() + " (@OnCommand /" + name + ")";
-        this.mostParameters = methods.stream().mapToInt(MethodCommand::parameterCount).max().orElse(0);
     }
 
     @Override
     public Publisher<? extends PartialBotApiMethod<?>> process(ConversationState conversation) {
-        if (conversation.getCommittedAnswers().size() > mostParameters) {
-            conversation.clearAnswers();
+        var committed = conversation.getCommittedAnswers();
+        if (!committed.isEmpty() && !dispatcher().hasFallback() && !dispatcher().matches(committed)) {
+            conversation.clearCommittedAnswers();
         }
         return super.process(conversation);
     }
@@ -52,9 +57,9 @@ public class MethodCommand extends DispatcherBotCommand {
         return AnnotatedElementUtils.findMergedAnnotation(method, OnCommand.class);
     }
 
-    private static CommandsDispatcher dispatcher(Object bean, String name, List<Method> methods,
+    private static CommandsDispatcher dispatcher(Object bean, String name, List<Method> methods, Method fallback,
                                                  ApplicationContext applicationContext, boolean resolveBeans) {
-        // before the dispatcher, whose matcher cannot hold two methods with one number of @Parameters
+        // before the dispatcher, whose matcher reports two methods of one @Parameter count only as one template
         OnCommandChecks.check(ClassUtils.getUserClass(AopUtils.getTargetClass(bean)), name, methods);
         var declarations = methods.stream().map(MethodCommand::declaration).toList();
         var description = declarations.stream()
@@ -64,10 +69,6 @@ public class MethodCommand extends DispatcherBotCommand {
             .orElse("");
         var first = declarations.getFirst();
         return CommandsDispatcher.forCommand(bean, name, description, first.hidden(), first.ephemeral(), methods,
-            applicationContext, resolveBeans);
-    }
-
-    private static int parameterCount(Method method) {
-        return AnswerParameters.count(method);
+            fallback, applicationContext, resolveBeans);
     }
 }

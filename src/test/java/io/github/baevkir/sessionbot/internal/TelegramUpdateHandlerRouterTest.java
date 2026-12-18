@@ -48,6 +48,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@SuppressWarnings("removal")
 class TelegramUpdateHandlerRouterTest {
 
     private static final AuthInterceptor ALLOW = context -> Mono.just(true);

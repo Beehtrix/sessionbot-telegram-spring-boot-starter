@@ -17,6 +17,7 @@ import reactor.core.publisher.Mono;
 import java.time.Duration;
 
 @BotCommand(value = "echo", description = "Echo fixture")
+@SuppressWarnings("removal")
 public class EchoCommand {
 
     @CommandMethod

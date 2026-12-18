@@ -64,6 +64,7 @@ public class CommandsDispatcher {
         this(command, botCommand(command), applicationContext, resolveBeans);
     }
 
+    @SuppressWarnings("removal")
     private CommandsDispatcher(Object command, BotCommand botCommand, ApplicationContext applicationContext,
                                boolean resolveBeans) {
         this(command, botCommand.value(), botCommand.description(), botCommand.hidden(), botCommand.ephemeral(),
@@ -106,10 +107,11 @@ public class CommandsDispatcher {
 
     /** A command over the {@code @OnCommand} methods of one bean that share its name. */
     public static CommandsDispatcher forCommand(Object bean, String name, String description, boolean hidden,
-                                                boolean ephemeral, List<Method> methods,
+                                                boolean ephemeral, List<Method> methods, Method fallback,
                                                 ApplicationContext applicationContext, boolean resolveBeans) {
         return new CommandsDispatcher(bean, name, description, hidden, ephemeral,
-            checked(name, MethodMatcher.forCommand(bean, methods)), null, applicationContext, resolveBeans);
+            checked(name, MethodMatcher.forCommand(bean, name, methods, fallback)), null, applicationContext,
+            resolveBeans);
     }
 
     public InvocationResult invoke(ConversationState context) {
@@ -310,6 +312,15 @@ public class CommandsDispatcher {
         }
     }
 
+    /** Whether a template matches the answers, the fallback aside. */
+    public boolean matches(List<String> answers) {
+        return methodMatcher.matching(answers).isPresent();
+    }
+
+    public boolean hasFallback() {
+        return methodMatcher.getFallback().isPresent();
+    }
+
     /**
      * The first answer its parameter does not accept: one outside its options (see {@link ParameterOptions#accepts}),
      * or one that does not convert to its type; empty when there is none.
@@ -360,6 +371,7 @@ public class CommandsDispatcher {
         return methodMatcher;
     }
 
+    @SuppressWarnings("removal")
     private static BotCommand botCommand(Object command) {
         var commandType = ClassUtils.getUserClass(AopUtils.getTargetClass(command));
         var botCommand = AnnotatedElementUtils.findMergedAnnotation(commandType, BotCommand.class);

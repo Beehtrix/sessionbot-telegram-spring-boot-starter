@@ -56,6 +56,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /** A {@code @Form} record asked all at once, end to end through the update handler in a private chat. */
+@SuppressWarnings("removal")
 class FormsTest {
 
     private static final String TITLE = "send: Please provide the field 'Title'.";
@@ -237,6 +238,13 @@ class FormsTest {
     }
 
     @Test
+    void aFormBehindALiteralShowsItsFields() {
+        assertThat(run(Fixtures.commandWrapper("/drop?deliver"), reply(2, 1001, "Main"), reply(3, 1002, "home")))
+            .startsWith("send: Please provide the field 'Street'.", "send: Please provide the field 'Note'.")
+            .contains("send: drop:Main/home");
+    }
+
+    @Test
     void anOnCommandMethodAsksItsFormAtOnce() {
         assertThat(run(Fixtures.commandWrapper("/ontask"))).containsExactly(TITLE, ASSIGNEE, DUE);
     }
@@ -335,6 +343,8 @@ class FormsTest {
         try {
             commands.add(new MethodCommand(springContext.getBean(OnTaskCommands.class), "ontask",
                 List.of(OnTaskCommands.class.getMethod("create", NewTask.class, String.class)), springContext, true));
+            commands.add(new MethodCommand(new DropCommands(), "drop",
+                List.of(DropCommands.class.getMethod("drop", DropForm.class, String.class)), springContext, true));
         } catch (NoSuchMethodException ex) {
             throw new IllegalStateException(ex);
         }
@@ -596,6 +606,19 @@ class FormsTest {
         @OnCommand(value = "ontask", description = "On task")
         public SendMessage create(NewTask task, String chatId) {
             return sent(chatId, "ontask:" + task.title());
+        }
+    }
+
+    @Form
+    public record DropForm(@Parameter(displayName = "Street") String street,
+                           @Parameter(displayName = "Note") String note) {
+    }
+
+    public static class DropCommands {
+
+        @OnCommand(value = "drop", description = "Drop", arguments = "deliver&{street}&{note}")
+        public SendMessage drop(DropForm form, String chatId) {
+            return sent(chatId, "drop:" + form.street() + "/" + form.note());
         }
     }
 }
