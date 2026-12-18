@@ -10,9 +10,10 @@ import org.springframework.aop.framework.autoproxy.AutoProxyUtils;
 import org.springframework.aop.scope.ScopedProxyUtils;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
-import org.springframework.beans.factory.support.RootBeanDefinition;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.MethodIntrospector;
+import org.springframework.core.PriorityOrdered;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.core.annotation.AnnotationUtils;
@@ -105,11 +106,12 @@ public class HandlerMethods implements SmartInitializingSingleton {
                 actions.add(action(bean, userType, method, handlers));
             }
             if (botCommand != null || !commandsByName.isEmpty()) {
-                commandBeans.add(new CommandBean(order(beanFactory, beanName, bean),
+                commandBeans.add(new CommandBean(bean instanceof PriorityOrdered, order(beanFactory, beanName, bean),
                     Stream.concat(Stream.ofNullable(botCommand), commandsByName.keySet().stream()).toList()));
             }
         }
-        commandBeans.sort(Comparator.comparingInt(CommandBean::order));
+        commandBeans.sort(Comparator.comparing(CommandBean::priority, Comparator.reverseOrder())
+            .thenComparingInt(CommandBean::order));
         commandsFactory.registerCommands(commands);
         commandsFactory.orderCommands(commandBeans.stream()
             .flatMap(commandBean -> commandBean.commandNames().stream())
@@ -167,30 +169,13 @@ public class HandlerMethods implements SmartInitializingSingleton {
     }
 
     /**
-     * The bean's place in Spring's order, as for an injected {@code List}: the {@code @Bean} method's {@code @Order}
-     * first.
+     * The bean's order value, as Spring reads it for an injected {@code List}: its definition, factory method and
+     * class.
      */
     private static int order(ConfigurableListableBeanFactory beanFactory, String beanName, Object bean) {
-        return AnnotationAwareOrderComparator.INSTANCE.getOrder(bean,
-            instance -> orderSources(beanFactory, beanName, instance));
-    }
-
-    /** The factory method and the target type, which Spring reads before the instance; none without a definition. */
-    private static Object[] orderSources(ConfigurableListableBeanFactory beanFactory, String beanName, Object bean) {
-        if (!beanFactory.containsBeanDefinition(beanName)
-            || !(beanFactory.getMergedBeanDefinition(beanName) instanceof RootBeanDefinition definition)) {
-            return null;
-        }
-        var sources = new ArrayList<>(2);
-        var factoryMethod = definition.getResolvedFactoryMethod();
-        if (factoryMethod != null) {
-            sources.add(factoryMethod);
-        }
-        var targetType = definition.getTargetType();
-        if (targetType != null && targetType != bean.getClass()) {
-            sources.add(targetType);
-        }
-        return sources.toArray();
+        return beanFactory instanceof DefaultListableBeanFactory listableBeanFactory
+            ? listableBeanFactory.getOrder(beanName, bean)
+            : AnnotationAwareOrderComparator.INSTANCE.getOrder(bean, null);
     }
 
     private ActionCommand action(Object bean, Class<?> beanType, Method method, Map<Class<?>, String> handlers) {
@@ -216,7 +201,10 @@ public class HandlerMethods implements SmartInitializingSingleton {
         return new ActionCommand(bean, method, action, applicationContext, resolveBeans);
     }
 
-    /** A bean that makes commands: its place in Spring's order and its commands' names, in declaration order. */
-    private record CommandBean(int order, List<String> commandNames) {
+    /**
+     * A bean that makes commands: its place in Spring's order ({@code PriorityOrdered} first, then the order value) and
+     * its commands' names, in declaration order.
+     */
+    private record CommandBean(boolean priority, int order, List<String> commandNames) {
     }
 }

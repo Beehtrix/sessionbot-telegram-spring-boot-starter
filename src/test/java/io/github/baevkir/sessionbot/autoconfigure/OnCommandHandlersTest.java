@@ -23,12 +23,14 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.beans.factory.support.AbstractBeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
+import org.springframework.core.PriorityOrdered;
 import org.springframework.core.annotation.Order;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
@@ -123,6 +125,27 @@ class OnCommandHandlersTest {
                 assertThat(identifiers(context.getBean(CommandsFactory.class)))
                     .containsExactly("help", "beta", "zeta", "alpha", "mid");
             });
+    }
+
+    /** The way an app moves a bean it does not own, a starter's. */
+    @Test
+    void anOrderOnTheDefinitionPlacesItsBean() {
+        activeRunner.withBean(DeclaredOrder.class).withBean("secondBean", SecondBean.class, SecondBean::new)
+            .withInitializer(context -> context.addBeanFactoryPostProcessor(beanFactory -> beanFactory
+                .getBeanDefinition("secondBean").setAttribute(AbstractBeanDefinition.ORDER_ATTRIBUTE, 1)))
+            .run(context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(identifiers(context.getBean(CommandsFactory.class)))
+                    .containsExactly("help", "beta", "zeta", "alpha", "mid");
+            });
+    }
+
+    @Test
+    void aPriorityOrderedBeanComesBeforeOrderedOnes() {
+        activeRunner.withBean(OrderedCommands.class).withBean(PriorityInstance.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(identifiers(context.getBean(CommandsFactory.class))).containsExactly("help", "urgent", "first");
+        });
     }
 
     @Test
@@ -495,6 +518,19 @@ class OnCommandHandlersTest {
         @OnCommand(value = "early", description = "Early")
         public SendMessage early() {
             return reply("early");
+        }
+    }
+
+    public static class PriorityInstance implements PriorityOrdered {
+
+        @Override
+        public int getOrder() {
+            return 100;
+        }
+
+        @OnCommand(value = "urgent", description = "Urgent")
+        public SendMessage urgent() {
+            return reply("urgent");
         }
     }
 
