@@ -632,6 +632,35 @@ advances the conversation. In tests, build one with `CommandContext.of(update)`.
 To edit the card a command was started from, use `getOpeningCallbackMessage()`: after a tap on a
 parameter prompt `getCallbackMessage()` is the prompt, which the library deletes once the command has run.
 
+### Arguments of your own types
+
+A method can take a value of the app's own type, such as the caller's account: mark the parameter `@Resolved`, and
+an `ArgumentResolver` bean of that type gives it.
+
+```java
+@Component
+class CallerArgument implements ArgumentResolver<Caller> {
+    public Mono<Caller> resolve(CommandContext context) {
+        return callers.current(context.getUser().getId());
+    }
+}
+
+@OnCallback
+public Mono<Screen> open(OpenSettings action, @Resolved Caller caller) {
+    return lists.viewFor(caller, action.listId()).flatMap(list -> presenter.settings(caller, list));
+}
+```
+
+The value is resolved when the method runs, once however many parameters take it, and never on a step that asks
+for an answer. An empty result fails the update, unless the parameter is an `Optional<Caller>`, which is then
+empty; a resolver's error fails it as the method's own would. `@OnCommand`, `@CommandFallback` and `@OnCallback`
+methods take `@Resolved` parameters; a bare handler, an options provider or a renderer injects the resolver bean
+and calls it.
+
+Startup fails on two resolvers of one type, a resolver whose type cannot be read (a raw `ArgumentResolver`) or that
+gives a type the library injects, `@Resolved` on a `@Parameter`, an injected type, a raw `Optional` or a record's
+component, and, with a token, on a `@Resolved` type no resolver gives.
+
 ## Buttons with typed actions
 
 A button can carry a typed action instead of a hand-built command string: a record annotated

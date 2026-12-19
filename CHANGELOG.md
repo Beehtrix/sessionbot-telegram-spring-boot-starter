@@ -12,6 +12,10 @@
 - `@CommandFallback("name")` on a method of the bean that declares `@OnCommand("name")` is that command's fallback
   (#144). It gets the calls no template matches, as a `@BotCommand`'s does. A nameless one still belongs to the
   `@BotCommand` class it is on, which may also give its own name.
+- `@Resolved` parameters of the app's own types (#170): an `ArgumentResolver<T>` bean resolves `T` once when a
+  command, fallback or action method that takes `@Resolved T` runs; `@Resolved Optional<T>` takes an empty result.
+  Startup fails on two resolvers of one type, a resolver whose type it cannot read, a misplaced `@Resolved`, and,
+  with a token, on a `@Resolved` type without a resolver.
 
 ### Changed
 
