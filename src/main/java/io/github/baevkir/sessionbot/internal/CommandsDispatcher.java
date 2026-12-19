@@ -31,6 +31,7 @@ import reactor.core.publisher.Mono;
 
 import java.lang.reflect.Method;
 import java.util.*;
+import java.util.stream.IntStream;
 
 
 /**
@@ -155,6 +156,11 @@ public class CommandsDispatcher {
                     args.add(null);
                     continue;
                 }
+                if (parameter.getResolved() != null) {
+                    // filled when the method runs, by withResolved
+                    args.add(null);
+                    continue;
+                }
 
                 if (action != null && action.type().equals(parameter.getParameterType())) {
                     args.add(action.decode(answers).orElseThrow(() -> new IllegalStateException(
@@ -225,15 +231,16 @@ public class CommandsDispatcher {
             }
 
             if (!invocationResult.hasErrors()) {
-                invocationResult.invocation = Mono.fromSupplier(
+                invocationResult.invocation = withResolved(context, methodDescriptor, args)
+                    .flatMap(arguments -> Mono.fromSupplier(
                         () -> {
                             ReflectionUtils.makeAccessible(invocationResult.invocationMethod);
                             return ReflectionUtils.invokeMethod(
                                 invocationResult.invocationMethod,
                                 command,
-                                args.toArray()
+                                arguments.toArray()
                             );
-                        })
+                        }))
                     .flatMapMany(result -> InvocationResultResolver.of(result,
                         response -> applicationContext.getBean(ResponseExecutor.class).execute(response, context)).resolve())
                     .onErrorMap(error -> new BotCommandException(context, error));
@@ -389,6 +396,40 @@ public class CommandsDispatcher {
                 });
         }
         return botCommand;
+    }
+
+    /**
+     * The arguments with every {@code @Resolved} place filled, each type resolved once, in declaration order; the
+     * arguments as they are when the method takes none.
+     */
+    private Mono<List<Object>> withResolved(ConversationState context, MethodDescriptor method, List<Object> args) {
+        var parameters = method.getParameters();
+        var places = IntStream.range(0, parameters.size())
+            .filter(place -> parameters.get(place).getResolved() != null)
+            .boxed()
+            .toList();
+        if (places.isEmpty()) {
+            return Mono.just(args);
+        }
+        var resolvers = applicationContext.getBean(ArgumentResolvers.class);
+        return Flux.fromStream(places.stream().map(place -> parameters.get(place).getResolved().type()).distinct())
+            .concatMap(type -> resolvers.resolve(type, context)
+                .map(Optional::of)
+                .defaultIfEmpty(Optional.empty())
+                .map(value -> Map.entry(type, value)))
+            .collectMap(Map.Entry::getKey, Map.Entry::getValue)
+            .map(values -> {
+                var filled = new ArrayList<>(args);
+                for (var place : places) {
+                    var parameter = parameters.get(place);
+                    var resolved = parameter.getResolved();
+                    var value = values.get(resolved.type());
+                    filled.set(place, resolved.optional() ? value : value.orElseThrow(() -> new IllegalStateException(
+                        "The ArgumentResolver of " + resolved.type().getSimpleName()
+                            + " gave no value for the parameter " + parameter.getName())));
+                }
+                return filled;
+            });
     }
 
     /** Every {@code @Resolved} type of the method has a resolver; the bean is looked up only for such a method. */

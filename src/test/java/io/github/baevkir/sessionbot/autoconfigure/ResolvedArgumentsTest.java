@@ -2,10 +2,17 @@ package io.github.baevkir.sessionbot.autoconfigure;
 
 import io.github.baevkir.sessionbot.ArgumentResolver;
 import io.github.baevkir.sessionbot.CommandContext;
+import io.github.baevkir.sessionbot.UpdateWrapper;
+import io.github.baevkir.sessionbot.annotation.CallbackAction;
+import io.github.baevkir.sessionbot.annotation.CommandFallback;
+import io.github.baevkir.sessionbot.annotation.OnCallback;
 import io.github.baevkir.sessionbot.annotation.OnCommand;
 import io.github.baevkir.sessionbot.annotation.Parameter;
 import io.github.baevkir.sessionbot.annotation.Resolved;
+import io.github.baevkir.sessionbot.error.BotCommandException;
 import io.github.baevkir.sessionbot.internal.ArgumentResolvers;
+import io.github.baevkir.sessionbot.internal.CommandsFactory;
+import io.github.baevkir.sessionbot.internal.ConversationState;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -14,16 +21,23 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.CHAT_ID;
+import static io.github.baevkir.sessionbot.fixtures.Fixtures.buttonCommandWrapper;
+import static io.github.baevkir.sessionbot.fixtures.Fixtures.commandWrapper;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ResolvedArgumentsTest {
 
@@ -113,6 +127,79 @@ class ResolvedArgumentsTest {
         offline.withBean(CallerCommands.class).run(context -> assertThat(context).hasNotFailed());
     }
 
+    @Test
+    void aCommandMethodGetsTheResolvedValue() {
+        activeRunner.withBean(CallerArgument.class).withBean(CallerCommands.class).run(context ->
+            assertThat(texts(results(context, "whoami", commandWrapper("/whoami")))).containsExactly("tester"));
+    }
+
+    @Test
+    void anActionHandlerGetsTheResolvedValue() {
+        activeRunner.withBean(CallerArgument.class).withBean(ResolvedHandlers.class).run(context ->
+            assertThat(texts(results(context, "rv", buttonCommandWrapper("/rv?7")))).containsExactly("7:tester"));
+    }
+
+    @Test
+    void aFallbackGetsTheResolvedValue() {
+        activeRunner.withBean(CallerArgument.class).withBean(ResolvedHandlers.class).run(context ->
+            assertThat(texts(results(context, "pick", buttonCommandWrapper("/pick?old"))))
+                .containsExactly("stale:tester"));
+    }
+
+    @Test
+    void twoParametersOfOneTypeResolveOnce() {
+        activeRunner.withBean(CallerArgument.class).withBean(ResolvedHandlers.class).run(context -> {
+            assertThat(texts(results(context, "twice", commandWrapper("/twice")))).containsExactly("tester:tester");
+            assertThat(context.getBean(CallerArgument.class).calls).hasValue(1);
+        });
+    }
+
+    @Test
+    void anAskingStepDoesNotResolve() {
+        activeRunner.withBean(CallerArgument.class).withBean(ResolvedHandlers.class).run(context -> {
+            var calls = context.getBean(CallerArgument.class).calls;
+            texts(results(context, "greet", commandWrapper("/greet")));
+            assertThat(calls).hasValue(0);
+            assertThat(texts(results(context, "greet", commandWrapper("/greet?Bob")))).containsExactly("Bob:tester");
+            assertThat(calls).hasValue(1);
+        });
+    }
+
+    @Test
+    void anEmptyResultFailsTheUpdate() {
+        activeRunner.withBean(EmptyGuestArgument.class).withBean(GuestCommands.class).run(context ->
+            assertThatThrownBy(() -> texts(results(context, "guest", commandWrapper("/guest"))))
+                .isInstanceOf(BotCommandException.class)
+                .cause().hasMessageContaining("Guest").hasMessageContaining("gave no value"));
+    }
+
+    @Test
+    void anOptionalTakesAnEmptyResult() {
+        activeRunner.withBean(EmptyGuestArgument.class).withBean(GuestCommands.class).run(context ->
+            assertThat(texts(results(context, "maybe", commandWrapper("/maybe")))).containsExactly("none"));
+    }
+
+    @Test
+    void aResolverErrorFailsTheUpdate() {
+        activeRunner.withBean(BrokenArgument.class).withBean(BrokenCommands.class).run(context ->
+            assertThatThrownBy(() -> texts(results(context, "broken", commandWrapper("/broken"))))
+                .isInstanceOf(BotCommandException.class)
+                .hasRootCauseMessage("db down"));
+    }
+
+    private static Flux<? extends PartialBotApiMethod<?>> results(AssertableApplicationContext context, String command,
+                                                                   UpdateWrapper update) {
+        var registered = context.getBean(CommandsFactory.class).getCommand(command);
+        return Flux.from(registered.process(ConversationState.forCommand(update)));
+    }
+
+    private static List<String> texts(Flux<? extends PartialBotApiMethod<?>> results) {
+        return results.filter(SendMessage.class::isInstance)
+            .map(message -> ((SendMessage) message).getText())
+            .collectList()
+            .block(Duration.ofSeconds(5));
+    }
+
     /** The startup failure's messages, the wrapping ones and their causes, hold every fragment. */
     private static void assertFails(AssertableApplicationContext context, String... fragments) {
         assertThat(context).hasFailed();
@@ -140,6 +227,28 @@ class ResolvedArgumentsTest {
                 calls.incrementAndGet();
                 return new Caller(context.getUser().getUserName());
             });
+        }
+    }
+
+    public record Guest(String name) {
+    }
+
+    public static class EmptyGuestArgument implements ArgumentResolver<Guest> {
+
+        @Override
+        public Mono<Guest> resolve(CommandContext context) {
+            return Mono.empty();
+        }
+    }
+
+    public record Broken(String name) {
+    }
+
+    public static class BrokenArgument implements ArgumentResolver<Broken> {
+
+        @Override
+        public Mono<Broken> resolve(CommandContext context) {
+            return Mono.error(new IllegalStateException("db down"));
         }
     }
 
@@ -183,6 +292,59 @@ class ResolvedArgumentsTest {
         @OnCommand(value = "whoami", description = "Who am I")
         public SendMessage whoami(@Resolved Caller caller) {
             return reply(caller.name());
+        }
+    }
+
+    @CallbackAction("rv")
+    public record Reveal(String id) {
+    }
+
+    public static class ResolvedHandlers {
+
+        @OnCallback
+        public SendMessage reveal(Reveal action, @Resolved Caller caller) {
+            return reply(action.id() + ":" + caller.name());
+        }
+
+        @OnCommand(value = "pick", description = "Pick", arguments = "go")
+        public SendMessage go() {
+            return reply("go");
+        }
+
+        @CommandFallback("pick")
+        public SendMessage stale(@Resolved Caller caller) {
+            return reply("stale:" + caller.name());
+        }
+
+        @OnCommand(value = "twice", description = "Twice")
+        public SendMessage twice(@Resolved Caller caller, @Resolved Optional<Caller> again) {
+            return reply(caller.name() + ":" + again.map(Caller::name).orElse("none"));
+        }
+
+        @OnCommand(value = "greet", description = "Greet")
+        public SendMessage greet(@Parameter("name") String name, @Resolved Caller caller) {
+            return reply(name + ":" + caller.name());
+        }
+    }
+
+    public static class GuestCommands {
+
+        @OnCommand(value = "guest", description = "Guest")
+        public SendMessage guest(@Resolved Guest guest) {
+            return reply(guest.name());
+        }
+
+        @OnCommand(value = "maybe", description = "Maybe")
+        public SendMessage maybe(@Resolved Optional<Guest> guest) {
+            return reply(guest.map(Guest::name).orElse("none"));
+        }
+    }
+
+    public static class BrokenCommands {
+
+        @OnCommand(value = "broken", description = "Broken")
+        public SendMessage broken(@Resolved Broken broken) {
+            return reply(broken.name());
         }
     }
 
