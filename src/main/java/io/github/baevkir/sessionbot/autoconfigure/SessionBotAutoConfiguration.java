@@ -6,6 +6,7 @@ import io.github.baevkir.sessionbot.render.DateParameterRenderer;
 import io.github.baevkir.sessionbot.render.ParameterRenderer;
 import io.github.baevkir.sessionbot.render.TextParameterRenderer;
 import io.github.baevkir.sessionbot.render.TimeParameterRenderer;
+import io.github.baevkir.sessionbot.internal.ArgumentResolvers;
 import io.github.baevkir.sessionbot.internal.HandlerMethods;
 import io.github.baevkir.sessionbot.internal.BotRegistration;
 import io.github.baevkir.sessionbot.internal.CallbackAnswers;
@@ -226,6 +227,12 @@ public class SessionBotAutoConfiguration {
     @Bean
     public HelpCommand helpCommand(List<RegisteredCommand> botCommands, BotLabels botLabels) {
         return new HelpCommand(botCommands, botLabels);
+    }
+
+    /** The app's argument resolvers, found and checked once. */
+    @Bean
+    public ArgumentResolvers sessionbotArgumentResolvers(ApplicationContext applicationContext) {
+        return new ArgumentResolvers(applicationContext);
     }
 
     @Bean

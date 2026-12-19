@@ -94,6 +94,8 @@ public class CommandsDispatcher {
         if (resolveBeans) {
             methodMatcher.getMethods()
                 .forEach(method -> RendererChecks.checkFormBeans(commandId, method, applicationContext));
+            methodMatcher.getMethods().forEach(this::checkResolvers);
+            methodMatcher.getFallback().ifPresent(this::checkResolvers);
         }
     }
 
@@ -359,10 +361,12 @@ public class CommandsDispatcher {
     private static MethodMatcher checked(String commandId, MethodMatcher methodMatcher) {
         // a record's own mistake first, which would otherwise read as a missing placeholder
         methodMatcher.getMethods().forEach(method -> {
+            ResolvedChecks.check(commandId, method);
             RecordChecks.check(commandId, method);
             RendererChecks.check(commandId, method);
         });
         methodMatcher.getFallback().ifPresent(fallback -> {
+            ResolvedChecks.check(commandId, fallback);
             RecordChecks.check(commandId, fallback);
             RecordChecks.checkFallback(commandId, fallback);
         });
@@ -385,6 +389,20 @@ public class CommandsDispatcher {
                 });
         }
         return botCommand;
+    }
+
+    /** Every {@code @Resolved} type of the method has a resolver; the bean is looked up only for such a method. */
+    private void checkResolvers(MethodDescriptor method) {
+        method.getParameters().stream()
+            .filter(parameter -> parameter.getResolved() != null)
+            .forEach(parameter -> {
+                var type = parameter.getResolved().type();
+                if (!applicationContext.getBean(ArgumentResolvers.class).resolves(type)) {
+                    throw new IllegalStateException("Command '" + commandId + "', method "
+                        + method.getMethod().getName() + ": no ArgumentResolver<" + type.getSimpleName()
+                        + "> bean resolves the @Resolved parameter " + parameter.getName());
+                }
+            });
     }
 
     /** An opening command's {@code #at} past every template is ignored, as a later update's is. */

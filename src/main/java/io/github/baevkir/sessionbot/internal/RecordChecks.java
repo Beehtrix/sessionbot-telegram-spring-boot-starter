@@ -19,7 +19,7 @@ import java.util.stream.Collectors;
 /** Startup checks of a method's parameter records, so a mistake in one fails startup instead of the first caller. */
 final class RecordChecks {
 
-    private static final Set<Class<?>> INJECTED_TYPES = Set.of(UpdateWrapper.class, Update.class, User.class,
+    static final Set<Class<?>> INJECTED_TYPES = Set.of(UpdateWrapper.class, Update.class, User.class,
         DynamicParameters.class, CommandContext.class);
 
     private RecordChecks() {
@@ -116,7 +116,7 @@ final class RecordChecks {
             });
     }
 
-    private static IllegalStateException misconfigured(String commandId, MethodDescriptor method, String problem) {
+    static IllegalStateException misconfigured(String commandId, MethodDescriptor method, String problem) {
         return new IllegalStateException("Command '" + commandId + "', method " + method.getMethod().getName() + ": "
             + problem);
     }

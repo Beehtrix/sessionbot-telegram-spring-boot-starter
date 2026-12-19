@@ -3,6 +3,7 @@ package io.github.baevkir.sessionbot.internal;
 import io.github.baevkir.sessionbot.annotation.CallbackAction;
 import io.github.baevkir.sessionbot.annotation.Form;
 import io.github.baevkir.sessionbot.annotation.Parameter;
+import io.github.baevkir.sessionbot.annotation.Resolved;
 import org.springframework.util.ReflectionUtils;
 
 import java.lang.reflect.Constructor;
@@ -15,11 +16,14 @@ import java.util.List;
 /** A record a method takes in place of its components, each of them an answer. */
 record ParameterRecord(Class<?> type, List<ParameterDescriptor> components, Constructor<?> constructor) {
 
-    /** A record parameter without {@code @Parameter} whose type is not a {@code @CallbackAction}. */
+    /**
+     * A record parameter without {@code @Parameter} or {@code @Resolved} whose type is not a {@code @CallbackAction}.
+     */
     static boolean isParameterRecord(java.lang.reflect.Parameter parameter) {
         var type = parameter.getType();
         return type.isRecord()
             && !parameter.isAnnotationPresent(Parameter.class)
+            && !parameter.isAnnotationPresent(Resolved.class)
             && !type.isAnnotationPresent(CallbackAction.class);
     }
 
