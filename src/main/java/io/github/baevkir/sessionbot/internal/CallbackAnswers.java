@@ -20,14 +20,31 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Slf4j
 public final class CallbackAnswers {
 
+    private static final Duration DEFAULT_LATE_ANSWER_TTL = Duration.ofMinutes(1);
+
     private final MessageExecutor messageExecutor;
     private final Duration timeout;
+    private final Duration lateAnswerTtl;
     private final Scheduler scheduler;
 
     public CallbackAnswers(MessageExecutor messageExecutor, Duration timeout, Scheduler scheduler) {
+        this(messageExecutor, timeout, DEFAULT_LATE_ANSWER_TTL, scheduler);
+    }
+
+    /**
+     * {@code lateAnswerTtl} is how long the message showing a toast that comes after the deadline stays; not positive,
+     * such an answer is dropped.
+     */
+    public CallbackAnswers(MessageExecutor messageExecutor, Duration timeout, Duration lateAnswerTtl,
+                           Scheduler scheduler) {
         this.messageExecutor = messageExecutor;
         this.timeout = timeout;
+        this.lateAnswerTtl = lateAnswerTtl;
         this.scheduler = scheduler;
+    }
+
+    public Duration lateAnswerTtl() {
+        return lateAnswerTtl;
     }
 
     /** The answer an update owes: a callback query starts its deadline, anything else owes nothing. */

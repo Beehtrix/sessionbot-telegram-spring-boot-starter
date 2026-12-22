@@ -329,6 +329,15 @@ class SessionBotAutoConfigurationTest {
     }
 
     @Test
+    void lateAnswerTtlBinds() {
+        activeRunner.run(context -> assertThat(context.getBean(SessionBotProperties.class).getLateAnswerTtl())
+                .isEqualTo(Duration.ofMinutes(1)));
+        activeRunner.withPropertyValues("sessionbot.telegram.late-answer-ttl=30s")
+                .run(context -> assertThat(context.getBean(SessionBotProperties.class).getLateAnswerTtl())
+                        .isEqualTo(Duration.ofSeconds(30)));
+    }
+
+    @Test
     void timeZoneAndQuickAnswersBind() {
         activeRunner.run(context -> {
             var properties = context.getBean(SessionBotProperties.class);

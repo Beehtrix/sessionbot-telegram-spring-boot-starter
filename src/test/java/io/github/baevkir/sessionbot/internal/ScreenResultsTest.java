@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -83,10 +84,13 @@ class ScreenResultsTest {
     }
 
     @Test
-    void aToastAfterTheDeadlineIsNotSent() {
+    void aToastAfterTheDeadlineIsShownAsAMessage() {
         run(handler(Duration.ZERO), "/card?late");
 
         assertThat(answers()).singleElement().satisfies(answer -> assertThat(answer.getText()).isNull());
+        assertThat(mockingDetails(executor).getInvocations()).anySatisfy(invocation ->
+            assertThat(invocation.getArguments()).singleElement().isInstanceOfSatisfying(SendMessage.class,
+                send -> assertThat(send.getText()).isEqualTo("Late")));
     }
 
     private TelegramUpdateHandler handler(Duration answerTimeout) {

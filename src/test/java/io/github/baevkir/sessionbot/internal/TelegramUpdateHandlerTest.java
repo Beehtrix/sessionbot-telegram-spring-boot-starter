@@ -1054,9 +1054,9 @@ class TelegramUpdateHandlerTest {
             .containsExactly(tuple("cb-1", null), tuple("cb-2", "Saved hi"));
     }
 
-    @DisplayName("a command's answer that comes after the deadline answered the tap is not sent")
+    @DisplayName("with late answers off, a command's answer that comes after the deadline answered the tap is not sent")
     @Test
-    void aCommandsLateAnswerIsNotSent(CapturedOutput output) throws Exception {
+    void aCommandsLateAnswerIsNotSentWhenLateAnswersAreOff(CapturedOutput output) throws Exception {
         var scheduler = VirtualTimeScheduler.getOrSet();
         try {
             var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
@@ -1064,7 +1064,7 @@ class TelegramUpdateHandlerTest {
                 List.of(), List.of(), List.of(), List.of(), List.of(),
                 new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
                 new DeletionTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
-                new CallbackAnswers(executor, Duration.ofSeconds(1), scheduler));
+                new CallbackAnswers(executor, Duration.ofSeconds(1), Duration.ZERO, scheduler));
             var updates = Flux.just(Fixtures.wrap(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 100, "/echo?toastLater")));
 
             handler.handleUpdates(updates).subscribe();

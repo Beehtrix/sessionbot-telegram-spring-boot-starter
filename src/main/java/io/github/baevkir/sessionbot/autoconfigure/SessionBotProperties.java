@@ -42,6 +42,11 @@ public class SessionBotProperties {
     /** How long a button tap may take before it is answered anyway, so its button stops spinning. */
     private Duration callbackAnswerTimeout = Duration.ofSeconds(3);
     /**
+     * How long the message showing a toast that came after {@code callback-answer-timeout} stays; an alert's stays
+     * until closed. Zero drops such an answer, as before 0.11.0.
+     */
+    private Duration lateAnswerTtl = Duration.ofMinutes(1);
+    /**
      * The kinds of update Telegram sends, by Telegram's names ({@code message}, {@code chat_member},
      * {@code message_reaction}, …). Empty, the default, is every kind but {@code chat_member},
      * {@code message_reaction} and {@code message_reaction_count}.
