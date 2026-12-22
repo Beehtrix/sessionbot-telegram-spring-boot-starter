@@ -8,6 +8,7 @@ import io.github.baevkir.sessionbot.OutboundMessageBus;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import io.github.baevkir.sessionbot.i18n.ConfiguredLocaleProvider;
 import io.github.baevkir.sessionbot.i18n.LocaleProvider;
+import io.github.baevkir.sessionbot.internal.ArgumentResolvers;
 import io.github.baevkir.sessionbot.internal.CommandChecks;
 import io.github.baevkir.sessionbot.internal.DeletionTimers;
 import io.github.baevkir.sessionbot.internal.MessageScreenSender;
@@ -111,6 +112,12 @@ public class SessionBotOfflineAutoConfiguration {
             @Qualifier("sessionbotLabelsMessageSource") MessageSource sessionbotLabelsMessageSource,
             LocaleProvider localeProvider) {
         return new BotLabels(sessionbotLabelsMessageSource, localeProvider);
+    }
+
+    /** The app's argument resolvers, found and checked once. */
+    @Bean
+    public ArgumentResolvers sessionbotArgumentResolvers(ApplicationContext applicationContext) {
+        return new ArgumentResolvers(applicationContext);
     }
 
     /** The checks the bot runs on its commands at startup, but for the guards and options providers. */

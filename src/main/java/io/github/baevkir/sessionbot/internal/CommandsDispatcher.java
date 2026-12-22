@@ -31,6 +31,7 @@ import reactor.core.publisher.Mono;
 
 import java.lang.reflect.Method;
 import java.util.*;
+import java.util.stream.IntStream;
 
 
 /**
@@ -94,6 +95,8 @@ public class CommandsDispatcher {
         if (resolveBeans) {
             methodMatcher.getMethods()
                 .forEach(method -> RendererChecks.checkFormBeans(commandId, method, applicationContext));
+            methodMatcher.getMethods().forEach(this::checkResolvers);
+            methodMatcher.getFallback().ifPresent(this::checkResolvers);
         }
     }
 
@@ -150,6 +153,11 @@ public class CommandsDispatcher {
                 }
                 if (parameter.getParameterRecord() != null) {
                     // built below, once each of its components has an answer
+                    args.add(null);
+                    continue;
+                }
+                if (parameter.getResolved() != null) {
+                    // filled when the method runs, by withResolved
                     args.add(null);
                     continue;
                 }
@@ -223,15 +231,16 @@ public class CommandsDispatcher {
             }
 
             if (!invocationResult.hasErrors()) {
-                invocationResult.invocation = Mono.fromSupplier(
+                invocationResult.invocation = withResolved(context, methodDescriptor, args)
+                    .flatMap(arguments -> Mono.fromSupplier(
                         () -> {
                             ReflectionUtils.makeAccessible(invocationResult.invocationMethod);
                             return ReflectionUtils.invokeMethod(
                                 invocationResult.invocationMethod,
                                 command,
-                                args.toArray()
+                                arguments.toArray()
                             );
-                        })
+                        }))
                     .flatMapMany(result -> InvocationResultResolver.of(result,
                         response -> applicationContext.getBean(ResponseExecutor.class).execute(response, context)).resolve())
                     .onErrorMap(error -> new BotCommandException(context, error));
@@ -359,10 +368,12 @@ public class CommandsDispatcher {
     private static MethodMatcher checked(String commandId, MethodMatcher methodMatcher) {
         // a record's own mistake first, which would otherwise read as a missing placeholder
         methodMatcher.getMethods().forEach(method -> {
+            ResolvedChecks.check(commandId, method);
             RecordChecks.check(commandId, method);
             RendererChecks.check(commandId, method);
         });
         methodMatcher.getFallback().ifPresent(fallback -> {
+            ResolvedChecks.check(commandId, fallback);
             RecordChecks.check(commandId, fallback);
             RecordChecks.checkFallback(commandId, fallback);
         });
@@ -385,6 +396,55 @@ public class CommandsDispatcher {
                 });
         }
         return botCommand;
+    }
+
+    /**
+     * The arguments with every {@code @Resolved} place filled, each type resolved once, in declaration order; the
+     * arguments as they are when the method takes none.
+     */
+    private Mono<List<Object>> withResolved(ConversationState context, MethodDescriptor method, List<Object> args) {
+        var parameters = method.getParameters();
+        var places = IntStream.range(0, parameters.size())
+            .filter(place -> parameters.get(place).getResolved() != null)
+            .boxed()
+            .toList();
+        if (places.isEmpty()) {
+            return Mono.just(args);
+        }
+        var resolvers = applicationContext.getBean(ArgumentResolvers.class);
+        var types = places.stream().map(place -> parameters.get(place).getResolved().type()).distinct().toList();
+        return Flux.fromIterable(types)
+            .concatMap(type -> resolvers.resolve(type, context)
+                .map(Optional::of)
+                .defaultIfEmpty(Optional.empty())
+                .map(value -> Map.entry(type, value)))
+            .collectMap(Map.Entry::getKey, Map.Entry::getValue)
+            .map(values -> {
+                var filled = new ArrayList<>(args);
+                for (var place : places) {
+                    var parameter = parameters.get(place);
+                    var resolved = parameter.getResolved();
+                    var value = values.get(resolved.type());
+                    filled.set(place, resolved.optional() ? value : value.orElseThrow(() -> new IllegalStateException(
+                        "The ArgumentResolver of " + resolved.type().getSimpleName()
+                            + " gave no value for the parameter " + parameter.getName())));
+                }
+                return filled;
+            });
+    }
+
+    /** Every {@code @Resolved} type of the method has a resolver; the bean is looked up only for such a method. */
+    private void checkResolvers(MethodDescriptor method) {
+        method.getParameters().stream()
+            .filter(parameter -> parameter.getResolved() != null)
+            .forEach(parameter -> {
+                var type = parameter.getResolved().type();
+                if (!applicationContext.getBean(ArgumentResolvers.class).resolves(type)) {
+                    throw new IllegalStateException("Command '" + commandId + "', method "
+                        + method.getMethod().getName() + ": no ArgumentResolver<" + type.getSimpleName()
+                        + "> bean resolves the @Resolved parameter " + parameter.getName());
+                }
+            });
     }
 
     /** An opening command's {@code #at} past every template is ignored, as a later update's is. */

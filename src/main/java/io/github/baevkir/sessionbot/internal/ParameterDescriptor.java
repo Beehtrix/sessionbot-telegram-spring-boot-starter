@@ -3,17 +3,22 @@ package io.github.baevkir.sessionbot.internal;
 import io.github.baevkir.sessionbot.render.OptionsProvider;
 import io.github.baevkir.sessionbot.render.ParameterOption;
 import io.github.baevkir.sessionbot.annotation.RenderingOption;
+import io.github.baevkir.sessionbot.annotation.Resolved;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
+import org.springframework.core.MethodParameter;
+import org.springframework.core.ResolvableType;
 import org.springframework.core.annotation.MergedAnnotation;
+import org.springframework.util.ClassUtils;
 import org.springframework.util.StringUtils;
 
 import java.lang.reflect.Parameter;
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 @Builder
 @Getter
@@ -33,6 +38,8 @@ public class ParameterDescriptor {
     private boolean onlyOptions;
     /** {@code null} unless the parameter is a record whose components are its answers. */
     private ParameterRecord parameterRecord;
+    /** {@code null} unless the parameter is {@code @Resolved}. */
+    private ResolvedArgument resolved;
 
     public static ParameterDescriptorBuilder handleParameter(Parameter parameter) {
         var builder = ParameterDescriptor.builder()
@@ -47,7 +54,9 @@ public class ParameterDescriptor {
                 .name(parameter.getName())
                 .displayName(parameter.getName())
                 .required(true);
-            if (ParameterRecord.isParameterRecord(parameter)) {
+            if (parameter.isAnnotationPresent(Resolved.class)) {
+                builder.resolved(resolvedArgument(parameter));
+            } else if (ParameterRecord.isParameterRecord(parameter)) {
                 builder.parameterRecord(ParameterRecord.of(parameter.getType()));
             }
         }
@@ -80,6 +89,14 @@ public class ParameterDescriptor {
             .optionsProvider(parameterAnnotation.rendering().optionsProvider() == OptionsProvider.class
                 ? null : parameterAnnotation.rendering().optionsProvider())
             .onlyOptions(parameterAnnotation.rendering().onlyOptions());
+    }
+
+    private static ResolvedArgument resolvedArgument(Parameter parameter) {
+        if (parameter.getType() != Optional.class) {
+            return new ResolvedArgument(ClassUtils.resolvePrimitiveIfNecessary(parameter.getType()), false);
+        }
+        var valueType = ResolvableType.forMethodParameter(MethodParameter.forParameter(parameter)).getGeneric(0);
+        return new ResolvedArgument(valueType.resolve(), true);
     }
 
     private static List<ParameterOption> getRenderingOptions(RenderingOption[] renderingOptions) {
