@@ -2,6 +2,7 @@ package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.ArgumentResolver;
 import io.github.baevkir.sessionbot.CommandContext;
+import org.springframework.aop.scope.ScopedProxyUtils;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.context.ApplicationContext;
@@ -61,6 +62,10 @@ public class ArgumentResolvers implements SmartInitializingSingleton {
         var beanNames = new HashMap<Class<?>, String>();
         var found = new HashMap<Class<?>, ArgumentResolver<?>>();
         for (var beanName : beanFactory.getBeanNamesForType(ArgumentResolver.class)) {
+            if (ScopedProxyUtils.isScopedTarget(beanName)) {
+                // its scoped proxy is the bean
+                continue;
+            }
             ArgumentResolver<?> resolver = beanFactory.getBean(beanName, ArgumentResolver.class);
             var type = resolvedType(beanFactory, beanName, resolver);
             if (type == null) {
@@ -70,6 +75,11 @@ public class ArgumentResolvers implements SmartInitializingSingleton {
             if (ResolvedChecks.isInjected(type)) {
                 throw new IllegalStateException("The ArgumentResolver bean '" + beanName + "' resolves "
                     + type.getSimpleName() + ", which the library injects itself");
+            }
+            if (ResolvedChecks.isGeneric(type)) {
+                throw new IllegalStateException("The ArgumentResolver bean '" + beanName + "' resolves "
+                    + type.getSimpleName() + ", a generic type; resolvers are matched by class, so resolve a record of"
+                    + " your own that holds it");
             }
             var other = beanNames.putIfAbsent(type, beanName);
             if (other != null) {
@@ -82,14 +92,21 @@ public class ArgumentResolvers implements SmartInitializingSingleton {
     }
 
     /**
-     * The {@code T} of the bean definition's type, which keeps a {@code @Bean} method's return type for a lambda; else
-     * of the bean's class.
+     * The {@code T} of the bean definition's type, which keeps a {@code @Bean} method's return type for a lambda; else,
+     * as for a scoped proxy or a factory bean, of the bean's class.
      */
     private static Class<?> resolvedType(ConfigurableListableBeanFactory beanFactory, String beanName,
                                          ArgumentResolver<?> resolver) {
-        var beanType = beanFactory.containsBeanDefinition(beanName)
-            ? beanFactory.getMergedBeanDefinition(beanName).getResolvableType()
-            : ResolvableType.forInstance(resolver);
+        if (beanFactory.containsBeanDefinition(beanName)) {
+            var declared = typeOf(beanFactory.getMergedBeanDefinition(beanName).getResolvableType());
+            if (declared != null) {
+                return declared;
+            }
+        }
+        return typeOf(ResolvableType.forInstance(resolver));
+    }
+
+    private static Class<?> typeOf(ResolvableType beanType) {
         return beanType.as(ArgumentResolver.class).getGeneric(0).resolve();
     }
 }

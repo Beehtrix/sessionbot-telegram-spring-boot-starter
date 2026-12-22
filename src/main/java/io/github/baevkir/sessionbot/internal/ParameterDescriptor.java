@@ -11,6 +11,7 @@ import lombok.Getter;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.annotation.MergedAnnotation;
+import org.springframework.util.ClassUtils;
 import org.springframework.util.StringUtils;
 
 import java.lang.reflect.Parameter;
@@ -92,7 +93,7 @@ public class ParameterDescriptor {
 
     private static ResolvedArgument resolvedArgument(Parameter parameter) {
         if (parameter.getType() != Optional.class) {
-            return new ResolvedArgument(parameter.getType(), false);
+            return new ResolvedArgument(ClassUtils.resolvePrimitiveIfNecessary(parameter.getType()), false);
         }
         var valueType = ResolvableType.forMethodParameter(MethodParameter.forParameter(parameter)).getGeneric(0);
         return new ResolvedArgument(valueType.resolve(), true);

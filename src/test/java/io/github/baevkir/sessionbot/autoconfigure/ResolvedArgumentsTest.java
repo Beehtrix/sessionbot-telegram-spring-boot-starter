@@ -17,9 +17,12 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
+import org.springframework.beans.factory.FactoryBean;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Scope;
+import org.springframework.context.annotation.ScopedProxyMode;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -72,6 +75,26 @@ class ResolvedArgumentsTest {
     }
 
     @Test
+    void aScopedResolverIsFound() {
+        activeRunner.withUserConfiguration(ScopedResolverConfiguration.class).withBean(CallerCommands.class)
+            .run(context ->
+                assertThat(texts(results(context, "whoami", commandWrapper("/whoami")))).containsExactly("tester"));
+    }
+
+    @Test
+    void aFactoryBeanResolverIsFound() {
+        activeRunner.withUserConfiguration(FactoryBeanResolverConfiguration.class).withBean(CallerCommands.class)
+            .run(context ->
+                assertThat(texts(results(context, "whoami", commandWrapper("/whoami")))).containsExactly("tester"));
+    }
+
+    @Test
+    void aResolverOfAGenericTypeFails() {
+        offline.withUserConfiguration(GenericResolverConfiguration.class)
+            .run(context -> assertFails(context, "namesArgument", "List", "generic"));
+    }
+
+    @Test
     void twoResolversOfOneTypeFail() {
         for (var runner : new ApplicationContextRunner[] {activeRunner, offline}) {
             runner.withBean("callerArgument", CallerArgument.class)
@@ -117,6 +140,12 @@ class ResolvedArgumentsTest {
     }
 
     @Test
+    void aResolvedGenericTypeFails() {
+        offline.withBean(ResolvedGeneric.class)
+            .run(context -> assertFails(context, "bad", "numbers", "List", "generic"));
+    }
+
+    @Test
     void aResolvedParameterWithoutAResolverFailsOnline() {
         activeRunner.withBean(CallerCommands.class)
             .run(context -> assertFails(context, "whoami", "Caller", "ArgumentResolver"));
@@ -131,6 +160,13 @@ class ResolvedArgumentsTest {
     void aCommandMethodGetsTheResolvedValue() {
         activeRunner.withBean(CallerArgument.class).withBean(CallerCommands.class).run(context ->
             assertThat(texts(results(context, "whoami", commandWrapper("/whoami")))).containsExactly("tester"));
+    }
+
+    @Test
+    void aPrimitiveGetsTheValueOfItsBoxedType() {
+        activeRunner.withUserConfiguration(CountResolverConfiguration.class).withBean(CountCommands.class)
+            .run(context ->
+                assertThat(texts(results(context, "count", commandWrapper("/count")))).containsExactly("7"));
     }
 
     @Test
@@ -274,6 +310,72 @@ class ResolvedArgumentsTest {
         @Bean
         public ArgumentResolver<Caller> callerArgument() {
             return context -> Mono.just(new Caller("lambda"));
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    public static class ScopedResolverConfiguration {
+
+        @Bean
+        @Scope(value = "prototype", proxyMode = ScopedProxyMode.TARGET_CLASS)
+        public CallerArgument callerArgument() {
+            return new CallerArgument();
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    public static class FactoryBeanResolverConfiguration {
+
+        @Bean
+        public CallerArgumentFactory callerArgument() {
+            return new CallerArgumentFactory();
+        }
+    }
+
+    public static class CallerArgumentFactory implements FactoryBean<CallerArgument> {
+
+        @Override
+        public CallerArgument getObject() {
+            return new CallerArgument();
+        }
+
+        @Override
+        public Class<?> getObjectType() {
+            return CallerArgument.class;
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    public static class GenericResolverConfiguration {
+
+        @Bean
+        public ArgumentResolver<List<String>> namesArgument() {
+            return context -> Mono.just(List.of("tester"));
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    public static class CountResolverConfiguration {
+
+        @Bean
+        public ArgumentResolver<Integer> countArgument() {
+            return context -> Mono.just(7);
+        }
+    }
+
+    public static class CountCommands {
+
+        @OnCommand(value = "count", description = "Count")
+        public SendMessage count(@Resolved int count) {
+            return reply(String.valueOf(count));
+        }
+    }
+
+    public static class ResolvedGeneric {
+
+        @OnCommand(value = "bad", description = "Bad")
+        public SendMessage bad(@Resolved List<Integer> numbers) {
+            return reply(String.valueOf(numbers));
         }
     }
 

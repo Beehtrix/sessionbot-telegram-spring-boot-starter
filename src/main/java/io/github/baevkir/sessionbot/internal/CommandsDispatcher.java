@@ -412,7 +412,8 @@ public class CommandsDispatcher {
             return Mono.just(args);
         }
         var resolvers = applicationContext.getBean(ArgumentResolvers.class);
-        return Flux.fromStream(places.stream().map(place -> parameters.get(place).getResolved().type()).distinct())
+        var types = places.stream().map(place -> parameters.get(place).getResolved().type()).distinct().toList();
+        return Flux.fromIterable(types)
             .concatMap(type -> resolvers.resolve(type, context)
                 .map(Optional::of)
                 .defaultIfEmpty(Optional.empty())

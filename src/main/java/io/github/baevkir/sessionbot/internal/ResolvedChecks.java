@@ -29,6 +29,11 @@ final class ResolvedChecks {
         return RecordChecks.INJECTED_TYPES.contains(type) || type == String.class;
     }
 
+    /** Whether the type has type parameters, which resolvers, matched by class, cannot tell apart. */
+    static boolean isGeneric(Class<?> type) {
+        return type.getTypeParameters().length > 0;
+    }
+
     private static void checkType(String commandId, MethodDescriptor method, String name, ResolvedArgument resolved) {
         if (resolved.type() == null) {
             throw RecordChecks.misconfigured(commandId, method, "the @Resolved parameter " + name
@@ -37,6 +42,11 @@ final class ResolvedChecks {
         if (isInjected(resolved.type())) {
             throw RecordChecks.misconfigured(commandId, method, "the @Resolved parameter " + name + " is a "
                 + resolved.type().getSimpleName() + ", which the library injects itself; take it without @Resolved");
+        }
+        if (isGeneric(resolved.type())) {
+            throw RecordChecks.misconfigured(commandId, method, "the @Resolved parameter " + name + " is a "
+                + resolved.type().getSimpleName() + ", a generic type; resolvers are matched by class, so take a record"
+                + " of your own that holds it");
         }
     }
 

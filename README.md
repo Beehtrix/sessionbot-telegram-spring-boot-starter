@@ -651,15 +651,16 @@ public Mono<Screen> open(OpenSettings action, @Resolved Caller caller) {
 }
 ```
 
-The value is resolved when the method runs, once however many parameters take it, and never on a step that asks
-for an answer. An empty result fails the update, unless the parameter is an `Optional<Caller>`, which is then
-empty; a resolver's error fails it as the method's own would. `@OnCommand`, `@CommandFallback` and `@OnCallback`
-methods take `@Resolved` parameters; a bare handler, an options provider or a renderer injects the resolver bean
-and calls it.
+A resolver gives exactly its type: a `Caller` resolver gives no `Principal` parameter, nor the reverse. The value is
+resolved when the method runs, once however many parameters take it, and never on a step that asks for an answer.
+An empty result fails the update, unless the parameter is an `Optional<Caller>`, which is then empty; a resolver's
+error fails it as the method's own would. `@OnCommand`, `@CommandFallback` and `@OnCallback` methods take
+`@Resolved` parameters; a bare handler, an options provider or a renderer injects the resolver bean and calls it.
 
 Startup fails on two resolvers of one type, a resolver whose type cannot be read (a raw `ArgumentResolver`) or that
 gives a type the library injects, `@Resolved` on a `@Parameter`, an injected type, a raw `Optional` or a record's
-component, and, with a token, on a `@Resolved` type no resolver gives.
+component, a generic type on either side (resolvers are matched by class: wrap a `List<Role>` in a record of your
+own), and, with a token, on a `@Resolved` type no resolver gives.
 
 ## Buttons with typed actions
 
