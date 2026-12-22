@@ -4,6 +4,7 @@ import io.github.baevkir.sessionbot.AuthInterceptor;
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.MessageExecutor;
 import io.github.baevkir.sessionbot.MessageRef;
+import io.github.baevkir.sessionbot.UpdateWrapper;
 import io.github.baevkir.sessionbot.annotation.BotCommand;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
 import io.github.baevkir.sessionbot.error.BotAuthErrorHandler;
@@ -183,6 +184,42 @@ class LateAnswersTest {
         assertThat(sends).isEmpty();
     }
 
+    @Test
+    void aLateToastInAGroupGoesOnlyToTheTapper() {
+        runInGroup(handler(Duration.ZERO, Duration.ofMinutes(1), List.of()));
+
+        assertThat(sends).singleElement().satisfies(send -> {
+            assertThat(send.getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(Fixtures.alice().getId());
+            assertThat(send.getEphemeralMessageParameters().getCallbackQueryId()).isEqualTo("cb-1");
+        });
+        assertThat(MessageRef.of(sent.getFirst())).isInstanceOf(MessageRef.Ephemeral.class);
+        verify(timers).schedule(MessageRef.of(sent.getFirst()), Duration.ofMinutes(1));
+    }
+
+    @Test
+    void aRefusedPrivateReplyIsSentStandalone() {
+        refused = send -> send.getEphemeralMessageParameters() != null
+            && send.getEphemeralMessageParameters().getCallbackQueryId() != null;
+
+        runInGroup(handler(Duration.ZERO, Duration.ofMinutes(1), List.of()));
+
+        assertThat(sends).hasSize(2).last().satisfies(send -> {
+            assertThat(send.getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(Fixtures.alice().getId());
+            assertThat(send.getEphemeralMessageParameters().getCallbackQueryId()).isNull();
+        });
+    }
+
+    @Test
+    void aLateToastTelegramRefusesIsDroppedQuietly() {
+        refused = send -> send.getEphemeralMessageParameters() != null;
+
+        StepVerifier.create(handler(Duration.ZERO, Duration.ofMinutes(1), List.of()).handleUpdates(groupTap()))
+            .thenConsumeWhile(result -> true)
+            .verifyComplete();
+        assertThat(sends).isNotEmpty()
+            .allSatisfy(send -> assertThat(send.getEphemeralMessageParameters()).isNotNull());
+    }
+
     private TelegramUpdateHandler handler(Duration answerTimeout, Duration lateAnswerTtl,
                                           List<UpdateHandler> updateHandlers) {
         return new TelegramUpdateHandler(commandsFactory, ALLOW, executor,
@@ -195,6 +232,15 @@ class LateAnswersTest {
     private static void run(TelegramUpdateHandler handler, String wire) {
         handler.handleUpdates(Flux.just(Fixtures.buttonCommandWrapper(wire))).collectList()
             .block(Duration.ofSeconds(5));
+    }
+
+    /** Alice's tap on {@code /late?toast} in the group; a group's stream ends with its updates. */
+    private static void runInGroup(TelegramUpdateHandler handler) {
+        handler.handleUpdates(groupTap()).collectList().block(Duration.ofSeconds(5));
+    }
+
+    private static Flux<UpdateWrapper> groupTap() {
+        return Flux.just(Fixtures.wrap(Fixtures.groupTapUpdate(1, 300, Fixtures.alice(), "/late?toast")));
     }
 
     @BotCommand(value = "late", hidden = true)

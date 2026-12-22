@@ -706,7 +706,8 @@ public class TelegramUpdateHandler {
 
     /**
      * Shows the text of an answer that came after its tap's deadline as a message with a close button in the tap's
-     * chat: a toast's deletes itself after {@code ttl}, an alert's stays until it is closed.
+     * chat, outside a private chat to the tapper only: a toast's deletes itself after {@code ttl}, an alert's stays
+     * until it is closed.
      */
     private void showLate(AnswerCallbackQuery answer, UpdateWrapper tap, Duration ttl) {
         if (!StringUtils.hasText(answer.getText())) {
@@ -727,10 +728,16 @@ public class TelegramUpdateHandler {
                 .callbackData(DeletionTimers.CLOSE_DATA)
                 .build())).build())
             .build();
-        var shown = executeResult(send);
+        var shown = tapped.getChat().isUserChat()
+            ? executeResult(send)
+            : sentPrivately(send, CommandContext.of(tap.getUpdate()));
+        if (!(shown instanceof Message message)) {
+            // a refusal is logged where it is sent
+            return;
+        }
         log.debug("Tap {} was answered after its deadline; its answer is shown as a message",
             answer.getCallbackQueryId());
-        if (shown instanceof Message message && !Boolean.TRUE.equals(answer.getShowAlert())) {
+        if (!Boolean.TRUE.equals(answer.getShowAlert())) {
             deletionTimers.schedule(MessageRef.of(message), ttl);
         }
     }
