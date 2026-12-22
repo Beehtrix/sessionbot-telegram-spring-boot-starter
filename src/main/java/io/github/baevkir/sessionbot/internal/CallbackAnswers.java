@@ -11,7 +11,7 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 
 import java.time.Duration;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Answers each callback query once, so its button stops spinning: when its dispatch ends, or at a deadline from
@@ -20,14 +20,31 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Slf4j
 public final class CallbackAnswers {
 
+    private static final Duration DEFAULT_LATE_ANSWER_TTL = Duration.ofMinutes(1);
+
     private final MessageExecutor messageExecutor;
     private final Duration timeout;
+    private final Duration lateAnswerTtl;
     private final Scheduler scheduler;
 
     public CallbackAnswers(MessageExecutor messageExecutor, Duration timeout, Scheduler scheduler) {
+        this(messageExecutor, timeout, DEFAULT_LATE_ANSWER_TTL, scheduler);
+    }
+
+    /**
+     * {@code lateAnswerTtl} is how long the message showing a toast that comes after the deadline stays; not positive,
+     * such an answer is dropped.
+     */
+    public CallbackAnswers(MessageExecutor messageExecutor, Duration timeout, Duration lateAnswerTtl,
+                           Scheduler scheduler) {
         this.messageExecutor = messageExecutor;
         this.timeout = timeout;
+        this.lateAnswerTtl = lateAnswerTtl;
         this.scheduler = scheduler;
+    }
+
+    public Duration lateAnswerTtl() {
+        return lateAnswerTtl;
     }
 
     /** The answer an update owes: a callback query starts its deadline, anything else owes nothing. */
@@ -35,7 +52,8 @@ public final class CallbackAnswers {
         var query = update.getUpdate().getCallbackQuery();
         var pending = new Pending(update, query == null ? null : query.getId());
         if (pending.queryId != null) {
-            pending.deadline.update(Mono.delay(timeout, scheduler).subscribe(tick -> pending.answer()));
+            pending.deadline.update(Mono.delay(timeout, scheduler)
+                .subscribe(tick -> pending.answer(AnsweredBy.DEADLINE)));
         }
         return pending;
     }
@@ -45,7 +63,7 @@ public final class CallbackAnswers {
 
         private final UpdateWrapper update;
         private final String queryId;
-        private final AtomicBoolean answered = new AtomicBoolean();
+        private final AtomicReference<AnsweredBy> answeredBy = new AtomicReference<>();
         private final Disposable.Swap deadline = Disposables.swap();
 
         private Pending(UpdateWrapper update, String queryId) {
@@ -65,17 +83,22 @@ public final class CallbackAnswers {
             if (queryId == null || !queryId.equals(answer.getCallbackQueryId())) {
                 return true;
             }
-            return answered.compareAndSet(false, true);
+            return answeredBy.compareAndSet(null, AnsweredBy.COMMAND);
+        }
+
+        /** Whether the deadline answered the tap, before the command did and before its dispatch ended. */
+        public boolean answeredAtDeadline() {
+            return answeredBy.get() == AnsweredBy.DEADLINE;
         }
 
         /** Stops the deadline and answers, unless the query is answered already. */
         public void settle() {
             deadline.dispose();
-            answer();
+            answer(AnsweredBy.DISPATCH);
         }
 
-        private void answer() {
-            if (queryId != null && answered.compareAndSet(false, true)) {
+        private void answer(AnsweredBy by) {
+            if (queryId != null && answeredBy.compareAndSet(null, by)) {
                 try {
                     messageExecutor.executeOrThrow(AnswerCallbackQuery.builder().callbackQueryId(queryId).build());
                 } catch (TelegramApiException ex) {
@@ -85,4 +108,7 @@ public final class CallbackAnswers {
             }
         }
     }
+
+    /** Who answered a tap first. */
+    private enum AnsweredBy { COMMAND, DEADLINE, DISPATCH }
 }

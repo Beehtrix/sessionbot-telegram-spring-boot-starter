@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.MessageExecutor;
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.AuthInterceptor;
 import io.github.baevkir.sessionbot.handler.ContactHandler;
 import io.github.baevkir.sessionbot.handler.DocumentHandler;
@@ -37,6 +38,8 @@ import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 import reactor.core.publisher.Flux;
@@ -607,8 +610,7 @@ public class TelegramUpdateHandler {
                 }
                 var message = signal.get();
                 if (message instanceof AnswerCallbackQuery answer && !mayAnswer(signal.getContextView(), answer)) {
-                    log.warn("Tap {} was answered at its deadline (sessionbot.telegram.callback-answer-timeout), "
-                        + "so the command's answer is not sent", answer.getCallbackQueryId());
+                    answeredLate(signal.getContextView(), answer, "command's");
                     return;
                 }
                 var asking = ContextState.progress.equals(context.getState());
@@ -689,6 +691,68 @@ public class TelegramUpdateHandler {
         return contextView.<CallbackAnswers.Pending>getOrEmpty(CallbackAnswers.Pending.class)
             .map(pending -> pending.claim(answer))
             .orElse(true);
+    }
+
+    /**
+     * An answer that lost its tap's claim: shown as a message when the deadline answered the tap, unless late answers
+     * are turned off; a second answer to a tap answered in time is dropped.
+     */
+    private void answeredLate(ContextView contextView, AnswerCallbackQuery answer, String whose) {
+        var pending = contextView.<CallbackAnswers.Pending>get(CallbackAnswers.Pending.class);
+        if (!pending.answeredAtDeadline()) {
+            log.warn("Tap {} was answered already, so the {} second answer is not sent", answer.getCallbackQueryId(),
+                whose);
+            return;
+        }
+        var ttl = callbackAnswers.lateAnswerTtl();
+        if (!ttl.isPositive()) {
+            log.warn("Tap {} was answered at its deadline (sessionbot.telegram.callback-answer-timeout), "
+                + "so the {} answer is not sent", answer.getCallbackQueryId(), whose);
+            return;
+        }
+        showLate(answer, pending.update(), ttl);
+    }
+
+    /**
+     * Shows the text of an answer that came after its tap's deadline as a message with a close button in the tap's
+     * chat, outside a private chat to the tapper only: a toast's deletes itself after {@code ttl}, an alert's stays
+     * until it is closed.
+     */
+    private void showLate(AnswerCallbackQuery answer, UpdateWrapper tap, Duration ttl) {
+        var tapped = tap.getUpdate().getCallbackQuery().getMessage();
+        if (answer.getUrl() != null || tapped == null) {
+            log.warn("Tap {} was answered after its deadline (sessionbot.telegram.callback-answer-timeout), and its "
+                + "answer cannot be shown as a message", answer.getCallbackQueryId());
+            return;
+        }
+        if (!StringUtils.hasText(answer.getText())) {
+            log.debug("Tap {} was answered after its deadline, with nothing to show", answer.getCallbackQueryId());
+            return;
+        }
+        var businessConnectionId = tapped instanceof Message tappedMessage
+            ? tappedMessage.getBusinessConnectionId()
+            : null;
+        var send = SendMessage.builder()
+            .chatId(String.valueOf(tapped.getChatId()))
+            .businessConnectionId(businessConnectionId)
+            .text(answer.getText())
+            .replyMarkup(InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder()
+                .text(labels().closeButton())
+                .callbackData(DeletionTimers.CLOSE_DATA)
+                .build())).build())
+            .build();
+        var shown = tapped.getChat().isUserChat()
+            ? executeResult(send)
+            : sentPrivately(send, CommandContext.of(tap.getUpdate()));
+        if (!(shown instanceof Message message)) {
+            // a refusal is logged where it is sent
+            return;
+        }
+        log.debug("Tap {} was answered after its deadline; its answer is shown as a message",
+            answer.getCallbackQueryId());
+        if (!Boolean.TRUE.equals(answer.getShowAlert())) {
+            deletionTimers.schedule(MessageRef.of(message), ttl);
+        }
     }
 
     private Optional<Flux<PartialBotApiMethod<?>>> dispatchOutsideCommand(ConversationState context,
@@ -961,8 +1025,7 @@ public class TelegramUpdateHandler {
             }
             var message = signal.get();
             if (message instanceof AnswerCallbackQuery answer && !mayAnswer(signal.getContextView(), answer)) {
-                log.warn("Tap {} was answered at its deadline (sessionbot.telegram.callback-answer-timeout), "
-                    + "so the handler's answer is not sent", answer.getCallbackQueryId());
+                answeredLate(signal.getContextView(), answer, "handler's");
                 return;
             }
             executeResult(message, context);

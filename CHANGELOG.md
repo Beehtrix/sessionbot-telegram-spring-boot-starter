@@ -26,6 +26,13 @@
   commands in declaration order. The `@OnCommand` commands were listed after every `@BotCommand`. An app with one
   kind of command and no order on its command beans keeps its menu. A starter places its commands with `@Order` on
   its bean; an app moves a bean it does not own with the order attribute of its definition.
+- A toast or alert that comes after `callback-answer-timeout` is shown as a message with a close button instead of
+  being dropped (#172).
+  - In a private chat it is a plain message.
+  - Elsewhere only the tapper sees it: within ~15 s of the tap, or later if the bot is an admin.
+  - A toast's message deletes itself after `sessionbot.telegram.late-answer-ttl` (1 minute); an alert's stays until
+    it is closed.
+  - `late-answer-ttl: 0` keeps the old behaviour.
 
 ### Deprecated
 
