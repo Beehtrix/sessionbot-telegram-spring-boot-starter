@@ -693,15 +693,24 @@ public class TelegramUpdateHandler {
             .orElse(true);
     }
 
-    /** An answer its tap's deadline came before: shown as a message, unless late answers are turned off. */
+    /**
+     * An answer that lost its tap's claim: shown as a message when the deadline answered the tap, unless late answers
+     * are turned off; a second answer to a tap answered in time is dropped.
+     */
     private void answeredLate(ContextView contextView, AnswerCallbackQuery answer, String whose) {
+        var pending = contextView.<CallbackAnswers.Pending>get(CallbackAnswers.Pending.class);
+        if (!pending.answeredAtDeadline()) {
+            log.warn("Tap {} was answered already, so the {} second answer is not sent", answer.getCallbackQueryId(),
+                whose);
+            return;
+        }
         var ttl = callbackAnswers.lateAnswerTtl();
         if (!ttl.isPositive()) {
             log.warn("Tap {} was answered at its deadline (sessionbot.telegram.callback-answer-timeout), "
                 + "so the {} answer is not sent", answer.getCallbackQueryId(), whose);
             return;
         }
-        showLate(answer, contextView.<CallbackAnswers.Pending>get(CallbackAnswers.Pending.class).update(), ttl);
+        showLate(answer, pending.update(), ttl);
     }
 
     /**
@@ -710,18 +719,22 @@ public class TelegramUpdateHandler {
      * until it is closed.
      */
     private void showLate(AnswerCallbackQuery answer, UpdateWrapper tap, Duration ttl) {
-        if (!StringUtils.hasText(answer.getText())) {
-            log.debug("Tap {} was answered after its deadline, with nothing to show", answer.getCallbackQueryId());
-            return;
-        }
         var tapped = tap.getUpdate().getCallbackQuery().getMessage();
         if (answer.getUrl() != null || tapped == null) {
             log.warn("Tap {} was answered after its deadline (sessionbot.telegram.callback-answer-timeout), and its "
                 + "answer cannot be shown as a message", answer.getCallbackQueryId());
             return;
         }
+        if (!StringUtils.hasText(answer.getText())) {
+            log.debug("Tap {} was answered after its deadline, with nothing to show", answer.getCallbackQueryId());
+            return;
+        }
+        var businessConnectionId = tapped instanceof Message tappedMessage
+            ? tappedMessage.getBusinessConnectionId()
+            : null;
         var send = SendMessage.builder()
             .chatId(String.valueOf(tapped.getChatId()))
+            .businessConnectionId(businessConnectionId)
             .text(answer.getText())
             .replyMarkup(InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder()
                 .text(labels().closeButton())

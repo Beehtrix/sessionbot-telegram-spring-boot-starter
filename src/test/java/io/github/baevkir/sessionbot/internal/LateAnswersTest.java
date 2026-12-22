@@ -16,8 +16,11 @@ import io.github.baevkir.sessionbot.handler.UpdateHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
 import org.reactivestreams.Publisher;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
@@ -47,6 +50,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @SuppressWarnings("removal")
+@ExtendWith(OutputCaptureExtension.class)
 class LateAnswersTest {
 
     private static final AuthInterceptor ALLOW = context -> Mono.just(true);
@@ -106,6 +110,7 @@ class LateAnswersTest {
 
     @AfterEach
     void tearDown() {
+        timers.shutdown();
         springContext.close();
     }
 
@@ -145,6 +150,35 @@ class LateAnswersTest {
         run(handler(Duration.ZERO, Duration.ofMinutes(1), List.of()), "/late?url");
 
         assertThat(sends).isEmpty();
+    }
+
+    @Test
+    void aLateUrlAnswerWithoutTextIsDroppedWithAWarning(CapturedOutput output) {
+        run(handler(Duration.ZERO, Duration.ofMinutes(1), List.of()), "/late?game");
+
+        assertThat(sends).isEmpty();
+        assertThat(output.getAll().lines())
+            .anyMatch(line -> line.contains("WARN") && line.contains("cannot be shown as a message"));
+    }
+
+    @Test
+    void aSecondAnswerInTimeIsNotShownAsAMessage() {
+        run(handler(Duration.ofSeconds(30), Duration.ofMinutes(1), List.of()), "/late?twice");
+
+        assertThat(answers).extracting(AnswerCallbackQuery::getText).containsExactly("First");
+        assertThat(sends).isEmpty();
+    }
+
+    @Test
+    void aLateToastInABusinessChatKeepsItsConnection() {
+        var tap = Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 100, "/late?toast");
+        tap.getCallbackQuery().setMessage(Fixtures.businessMessage(Fixtures.CHAT_ID, 100, "biz-1"));
+
+        handler(Duration.ZERO, Duration.ofMinutes(1), List.of()).handleUpdates(Flux.just(Fixtures.wrap(tap)))
+            .collectList().block(Duration.ofSeconds(5));
+
+        assertThat(sends).singleElement()
+            .satisfies(send -> assertThat(send.getBusinessConnectionId()).isEqualTo("biz-1"));
     }
 
     @Test
@@ -194,6 +228,19 @@ class LateAnswersTest {
         });
         assertThat(MessageRef.of(sent.getFirst())).isInstanceOf(MessageRef.Ephemeral.class);
         verify(timers).schedule(MessageRef.of(sent.getFirst()), Duration.ofMinutes(1));
+    }
+
+    @Test
+    void aLateToastInAPrivateGroupConversationGoesToTheTapper() {
+        var tap = Fixtures.groupEphemeralTapUpdate(1, 7001, Fixtures.alice(), "/late?toast");
+
+        handler(Duration.ZERO, Duration.ofMinutes(1), List.of()).handleUpdates(Flux.just(Fixtures.wrap(tap)))
+            .collectList().block(Duration.ofSeconds(5));
+
+        assertThat(sends).singleElement().satisfies(send -> {
+            assertThat(send.getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(Fixtures.alice().getId());
+            assertThat(send.getEphemeralMessageParameters().getCallbackQueryId()).isEqualTo("cb-1");
+        });
     }
 
     @Test
@@ -259,6 +306,16 @@ class LateAnswersTest {
         @CommandMethod(arguments = "empty")
         public Mono<AnswerCallbackQuery> empty(CommandContext context) {
             return late(answer(context));
+        }
+
+        @CommandMethod(arguments = "game")
+        public Mono<AnswerCallbackQuery> game(CommandContext context) {
+            return late(answer(context).url("https://example.org/game"));
+        }
+
+        @CommandMethod(arguments = "twice")
+        public Flux<AnswerCallbackQuery> twice(CommandContext context) {
+            return Flux.just(answer(context).text("First").build(), answer(context).text("Second").build());
         }
 
         @CommandMethod(arguments = "url")
