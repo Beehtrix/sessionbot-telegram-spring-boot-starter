@@ -325,14 +325,23 @@ at (see [Answers by position](#answers-by-position)).
 Every button tap is answered, which stops the spinner Telegram shows on the button: once the tap has been
 handled, or after `sessionbot.telegram.callback-answer-timeout` (3 s) if that takes longer. To show a toast
 or an alert, a command returns its own `AnswerCallbackQuery` for the tap that ran it before that timeout;
-the tap is then not answered again, while an answer that comes after the timeout is dropped with a warning.
-That tap is the latest update, which after a prompt is not the one that
+the tap is then not answered again. That tap is the latest update, which after a prompt is not the one that
 opened the command:
 
 ```java
 var tap = context.getCurrentUpdate().orElse(context.getCommandUpdate());
 return AnswerCallbackQuery.builder().callbackQueryId(tap.getUpdate().getCallbackQuery().getId()).text("Saved").build();
 ```
+
+An answer that comes after the timeout is shown as a message instead, with its text and a close button.
+
+- In a private chat it is a plain message.
+- In any other chat only the tapper sees it. Telegram accepts this within about 15 seconds of the tap; after that,
+  only if the bot is an admin of the chat. Otherwise the answer is dropped with a warning.
+
+A toast's message deletes itself after `sessionbot.telegram.late-answer-ttl` (1 minute); an alert's stays until it
+is closed. An answer with a `url` is still dropped, and so is one to a tap on an inline message, which has no chat.
+`late-answer-ttl: 0` drops every late answer, as before 0.11.0.
 
 Only button presses are read as wire format. Text the user types while a command waits for input is
 taken as one answer, verbatim — `Tom & Jerry` stays a single value — and a typed command such as
@@ -1386,6 +1395,7 @@ condition the starter itself uses.
 | `sessionbot.telegram.permit-commands` | *(empty)* | Commands that run without consulting the `AuthInterceptor` (see Authentication above). |
 | `sessionbot.telegram.file-timeout` | `15s` | How long each `FileDownloader` attempt waits for Telegram (see Bare updates above). |
 | `sessionbot.telegram.callback-answer-timeout` | `3s` | How long a button tap may take before it is answered anyway, so its button stops spinning. |
+| `sessionbot.telegram.late-answer-ttl` | `1m` | How long the message that shows a toast which came after `callback-answer-timeout` stays; an alert's stays until it is closed. `0` drops such an answer, as before 0.11.0 (see Parameters above). |
 | `sessionbot.telegram.allowed-updates` | *(empty: all but `chat_member` and reactions)* | The kinds of update Telegram sends, by Telegram's names, replacing its default (see Every other update above). An unknown name fails startup. |
 
 Setting `token` and `bot-username` (not blank) is what starts the bot. Without them every property is
