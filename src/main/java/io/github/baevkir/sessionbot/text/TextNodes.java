@@ -8,6 +8,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.function.BiFunction;
 import java.util.regex.MatchResult;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -70,6 +71,17 @@ final class TextNodes {
         };
     }
 
+    static String plain(Text text) {
+        return switch (text) {
+            case Plain plain -> plain.value();
+            case Trusted trusted -> visibleText(trusted.markup());
+            case Concat concat -> concat.parts().stream().map(TextNodes::plain).collect(Collectors.joining());
+            case Joined joined -> shown(joined).stream().map(TextNodes::plain).collect(Collectors.joining(joined.separator()));
+            case Element element -> plain(element.body());
+            case Label label -> throw unresolved(label);
+        };
+    }
+
     static boolean isEmpty(Text text) {
         return switch (text) {
             case Plain plain -> plain.value().isEmpty();
@@ -110,25 +122,29 @@ final class TextNodes {
         return joined.parts().stream().filter(part -> !isEmpty(part)).toList();
     }
 
-    /** Telegram shows tags as nothing and an entity it decodes as its character; any other {@code &…;} stays literal. */
     private static int visibleLength(String html) {
-        var visible = TAG.matcher(html).replaceAll("");
-        var length = visible.length();
-        var entities = ENTITY.matcher(visible);
-        while (entities.find()) {
-            length += decodedLength(entities) - entities.group().length();
-        }
-        return length;
+        return visibleText(html).length();
     }
 
-    private static int decodedLength(MatchResult entity) {
+    /** Telegram shows tags as nothing and an entity it decodes as its character; any other {@code &…;} stays literal. */
+    private static String visibleText(String html) {
+        var visible = TAG.matcher(html).replaceAll("");
+        return ENTITY.matcher(visible).replaceAll(entity -> Matcher.quoteReplacement(decoded(entity)));
+    }
+
+    private static String decoded(MatchResult entity) {
         var decimal = entity.group(1);
         var hexadecimal = entity.group(2);
         if (decimal == null && hexadecimal == null) {
-            return 1;
+            return switch (entity.group()) {
+                case "&lt;" -> "<";
+                case "&gt;" -> ">";
+                case "&amp;" -> "&";
+                default -> "\"";
+            };
         }
         var codePoint = decimal != null ? Integer.parseInt(decimal) : Integer.parseInt(hexadecimal, 16);
-        return Character.isValidCodePoint(codePoint) ? Character.charCount(codePoint) : entity.group().length();
+        return Character.isValidCodePoint(codePoint) ? Character.toString(codePoint) : entity.group();
     }
 
     private static List<Text> resolve(List<Text> parts, BiFunction<String, Object[], String> messages) {

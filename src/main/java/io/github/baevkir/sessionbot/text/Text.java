@@ -141,6 +141,11 @@ public sealed interface Text permits Plain, Trusted, Concat, Joined, Element, La
         return TextNodes.length(this);
     }
 
+    /** The text as Telegram shows it, without markup, for a toast or an alert; a label must be resolved first. */
+    default String plain() {
+        return TextNodes.plain(this);
+    }
+
     /** This text with every label replaced by the HTML that {@code messages} gives for its key and prepared arguments. */
     default Text resolve(BiFunction<String, Object[], String> messages) {
         return TextNodes.resolve(this, messages);

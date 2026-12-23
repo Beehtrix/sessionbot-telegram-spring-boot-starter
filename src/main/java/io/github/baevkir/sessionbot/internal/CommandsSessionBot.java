@@ -12,6 +12,7 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import reactor.core.Disposable;
 import reactor.core.Disposables;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import jakarta.annotation.PostConstruct;
@@ -110,16 +111,27 @@ public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
             .subscribeOn(Schedulers.boundedElastic())
             .onErrorResume(error -> {
                 log.warn("Handling update {} failed", update.getUpdate().getUpdateId(), error);
-                return errorHandler.handle(error).doOnNext(messageExecutor::execute);
+                return methodAnswer(error).doOnNext(messageExecutor::execute);
             });
     }
 
     private Flux<PartialBotApiMethod<?>> handleChat(ChatUpdateStream stream) {
         var updates = stream.updates().publishOn(Schedulers.boundedElastic());
-        return updateHandler.handleUpdates(updates, errorHandler::handle)
+        return updateHandler.handleUpdates(updates, this::methodAnswer)
             .onErrorResume(error -> {
                 log.warn("Handling pipeline error in chat {}", stream.chatId(), error);
-                return errorHandler.handle(error).doOnNext(messageExecutor::execute);
+                return methodAnswer(error).doOnNext(messageExecutor::execute);
             });
+    }
+
+    /** The error handlers' answer when it is a method; anything else needs a conversation to be shown in. */
+    private Mono<PartialBotApiMethod<?>> methodAnswer(Throwable error) {
+        return errorHandler.handle(error).<PartialBotApiMethod<?>>flatMap(answer -> {
+            if (answer instanceof PartialBotApiMethod<?> method) {
+                return Mono.<PartialBotApiMethod<?>>just(method);
+            }
+            log.warn("{} cannot be shown outside a conversation, so it is not sent", answer.getClass().getSimpleName());
+            return Mono.empty();
+        });
     }
 }

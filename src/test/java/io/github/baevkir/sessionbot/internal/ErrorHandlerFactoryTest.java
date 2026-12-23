@@ -5,6 +5,7 @@ import io.github.baevkir.sessionbot.error.BotCommandErrorHandler;
 import io.github.baevkir.sessionbot.error.ErrorHandler;
 import io.github.baevkir.sessionbot.error.BotAuthException;
 import io.github.baevkir.sessionbot.error.BotCommandException;
+import io.github.baevkir.sessionbot.error.Refusal;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.CommandContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -102,6 +103,69 @@ class ErrorHandlerFactoryTest {
         StepVerifier.create(factory.handle(new DomainException())).expectNextCount(1).verifyComplete();
 
         assertThat(lookups).hasValue(1);
+    }
+
+    @Test
+    void anUnhandledRefusalAnswersWithItself() {
+        var refusal = new Refusal("No");
+
+        StepVerifier.<Object>create(factory.handle(new BotCommandException(context, refusal)))
+            .expectNext(refusal)
+            .verifyComplete();
+    }
+
+    @Test
+    void aRefusalHandlerTakesARefusal() {
+        var factory = new ErrorHandlerFactory(List.<ErrorHandler<?>>of(
+            new RefusalHandler(), new BotCommandErrorHandler(Fixtures.labels(Locale.ENGLISH))));
+        factory.init();
+
+        StepVerifier.create(factory.handle(new BotCommandException(context, new Refusal("No"))))
+            .assertNext(answer -> assertThat(answer)
+                .isInstanceOfSatisfying(SendMessage.class, send -> assertThat(send.getText()).isEqualTo("refused")))
+            .verifyComplete();
+    }
+
+    @Test
+    void aSuperclassHandlerDoesNotTakeARefusal() {
+        var factory = new ErrorHandlerFactory(List.<ErrorHandler<?>>of(new CatchAllHandler()));
+        factory.init();
+        var refusal = new Refusal("No");
+
+        StepVerifier.<Object>create(factory.handle(refusal)).expectNext(refusal).verifyComplete();
+    }
+
+    @Test
+    void aHandlerMayAnswerWithARefusal() {
+        var factory = new ErrorHandlerFactory(List.<ErrorHandler<?>>of(
+            new StateRefusingHandler(), new BotCommandErrorHandler(Fixtures.labels(Locale.ENGLISH))));
+        factory.init();
+
+        StepVerifier.create(factory.handle(new BotCommandException(context, new IllegalStateException("gone"))))
+            .assertNext(answer -> assertThat(answer)
+                .isInstanceOfSatisfying(Refusal.class, refusal -> assertThat(refusal.getMessage()).isEqualTo("Gone")))
+            .verifyComplete();
+    }
+
+    class RefusalHandler implements ErrorHandler<Refusal> {
+        @Override
+        public Mono<SendMessage> handle(Refusal exception) {
+            return Mono.just(SendMessage.builder().chatId(context.getChatId()).text("refused").build());
+        }
+    }
+
+    static class CatchAllHandler implements ErrorHandler<RuntimeException> {
+        @Override
+        public Mono<SendMessage> handle(RuntimeException exception) {
+            return Mono.just(SendMessage.builder().chatId("1").text("caught").build());
+        }
+    }
+
+    static class StateRefusingHandler implements ErrorHandler<IllegalStateException> {
+        @Override
+        public Mono<Refusal> handle(IllegalStateException exception) {
+            return Mono.just(new Refusal("Gone"));
+        }
     }
 
     static class DomainException extends RuntimeException { }
