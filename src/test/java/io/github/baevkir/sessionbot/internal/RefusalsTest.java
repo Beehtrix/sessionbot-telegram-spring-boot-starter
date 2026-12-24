@@ -14,6 +14,7 @@ import io.github.baevkir.sessionbot.error.ErrorHandler;
 import io.github.baevkir.sessionbot.error.Refusal;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import io.github.baevkir.sessionbot.handler.TextHandler;
 import io.github.baevkir.sessionbot.screen.Response;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.AfterEach;
@@ -233,17 +234,79 @@ class RefusalsTest {
         assertThat(answers).extracting(AnswerCallbackQuery::getText).containsExactly("No");
     }
 
+    @Test
+    void aRefusalOfATypedCommandIsAReplyThatDeletesItself() {
+        run(handler(), typed(1, 10, "/deny briefly"));
+
+        assertThat(sends).singleElement().satisfies(send -> {
+            assertThat(send.getChatId()).isEqualTo(String.valueOf(Fixtures.CHAT_ID));
+            assertThat(send.getText()).isEqualTo("No");
+            assertThat(send.getReplyParameters().getMessageId()).isEqualTo(10);
+            assertThat(send.getReplyParameters().getAllowSendingWithoutReply()).isTrue();
+            var keyboard = (InlineKeyboardMarkup) send.getReplyMarkup();
+            assertThat(keyboard.getKeyboard()).singleElement()
+                .satisfies(row -> assertThat(row).singleElement()
+                    .satisfies(button -> assertThat(button.getCallbackData()).isEqualTo(DeletionTimers.CLOSE_DATA)));
+        });
+        verify(timers).schedule(MessageRef.of(sent.getFirst()), Duration.ofMinutes(1));
+    }
+
+    @Test
+    void aZeroRefusalTtlKeepsTheReply() {
+        run(handler(Duration.ofSeconds(30), Duration.ZERO, List.of()), typed(1, 10, "/deny briefly"));
+
+        assertThat(sends).extracting(SendMessage::getText).containsExactly("No");
+        verify(timers, never()).schedule(any(), any());
+    }
+
+    @Test
+    void aRefusalInAPrivateGroupConversationGoesOnlyToTheMember() {
+        run(handler(), Fixtures.wrap(Fixtures.groupEphemeralCommandUpdate(1, 7001, Fixtures.alice(), "/deny briefly")));
+
+        assertThat(sends).singleElement().satisfies(send -> {
+            assertThat(send.getText()).isEqualTo("No");
+            assertThat(send.getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(Fixtures.alice().getId());
+            assertThat(send.getReplyParameters().getEphemeralMessageId()).isEqualTo(7001);
+            assertThat(send.getReplyParameters().getMessageId()).isNull();
+        });
+    }
+
+    @Test
+    void aTextHandlersRefusalIsAReply() {
+        TextHandler notNow = (context, text) -> Mono.error(new Refusal("Not now"));
+
+        run(handler(Duration.ofSeconds(30), Duration.ofMinutes(1), List.of(notNow)), typed(1, 12, "hello"));
+
+        assertThat(sends).singleElement().satisfies(send -> {
+            assertThat(send.getText()).isEqualTo("Not now");
+            assertThat(send.getReplyParameters().getMessageId()).isEqualTo(12);
+        });
+    }
+
+    @Test
+    void anEmptyRefusalShowsNothing() {
+        run(handler(), typed(1, 10, "/deny empty"));
+        run(handler(), tap("/deny?empty"));
+
+        assertThat(sends).isEmpty();
+        assertThat(answers).singleElement().satisfies(answer -> assertThat(answer.getText()).isNull());
+    }
+
     private TelegramUpdateHandler handler() {
         return handler(Duration.ofSeconds(30));
     }
 
     private TelegramUpdateHandler handler(Duration answerTimeout) {
+        return handler(answerTimeout, Duration.ofMinutes(1), List.of());
+    }
+
+    private TelegramUpdateHandler handler(Duration answerTimeout, Duration refusalTtl, List<TextHandler> textHandlers) {
         return new TelegramUpdateHandler(commandsFactory, ALLOW, executor,
-            List.of(), List.of(), List.of(), List.of(), List.of(),
+            List.of(), List.of(), textHandlers, List.of(), List.of(),
             new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), Fixtures.BOT_USERNAME, List.of(), List.of(),
             timers, new CallbackAnswers(executor, answerTimeout, Duration.ofMinutes(1), Schedulers.parallel()),
             List.of(), List.of(), Fixtures.labels(Locale.ENGLISH), Duration.ofMinutes(30), Clock.systemUTC(),
-            responses);
+            responses, refusalTtl);
     }
 
     private void run(TelegramUpdateHandler handler, UpdateWrapper... updates) {
@@ -284,6 +347,11 @@ class RefusalsTest {
         @CommandMethod(arguments = "alert")
         public Mono<SendMessage> alert() {
             return Mono.error(new Refusal(ADULTS_ONLY));
+        }
+
+        @CommandMethod(arguments = "empty")
+        public Mono<SendMessage> empty() {
+            return Mono.error(new Refusal(""));
         }
 
         @CommandMethod(arguments = "huge")

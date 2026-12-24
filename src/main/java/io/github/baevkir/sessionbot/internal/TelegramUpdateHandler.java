@@ -37,6 +37,7 @@ import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMet
 import org.telegram.telegrambots.meta.api.methods.send.CallbackReplyMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
 import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.ReplyParameters;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -77,6 +78,8 @@ public class TelegramUpdateHandler {
 
     /** How long a group member's conversation outlives their last update, unless the configuration says otherwise. */
     public static final Duration DEFAULT_CHAT_IDLE_TTL = Duration.ofMinutes(30);
+    /** How long the reply showing a refusal to a typed message stays by default. */
+    public static final Duration DEFAULT_REFUSAL_TTL = Duration.ofMinutes(1);
 
     /** Characters a routed command id may not carry, since they would change what its typed text means. */
     private static final String RESERVED_IN_COMMAND = CommandConstants.COMMAND_START + CommandConstants.ADDRESSEE_SEPARATOR
@@ -107,6 +110,7 @@ public class TelegramUpdateHandler {
     private final Duration chatIdleTtl;
     private final Clock clock;
     private final ResponseExecutor responses;
+    private final Duration refusalTtl;
 
     public TelegramUpdateHandler(
         CommandsFactory commandsFactory,
@@ -306,6 +310,36 @@ public class TelegramUpdateHandler {
         Clock clock,
         ResponseExecutor responses
     ) {
+        this(commandsFactory, authInterceptor, messageExecutor, documentHandlers, contactHandlers, textHandlers,
+            photoHandlers, permitCommands, guardDeniedHandler, botUsername, replyHandlers, textRouters, deletionTimers,
+            callbackAnswers, updateHandlers, membershipHandlers, labels, chatIdleTtl, clock, responses,
+            DEFAULT_REFUSAL_TTL);
+    }
+
+    /** {@code refusalTtl}: how long the reply showing a refusal to a typed message stays; zero keeps it. */
+    public TelegramUpdateHandler(
+        CommandsFactory commandsFactory,
+        AuthInterceptor authInterceptor,
+        MessageExecutor messageExecutor,
+        List<DocumentHandler> documentHandlers,
+        List<ContactHandler> contactHandlers,
+        List<TextHandler> textHandlers,
+        List<PhotoHandler> photoHandlers,
+        List<String> permitCommands,
+        GuardDeniedHandler guardDeniedHandler,
+        String botUsername,
+        List<ReplyHandler> replyHandlers,
+        List<TextRouter> textRouters,
+        DeletionTimers deletionTimers,
+        CallbackAnswers callbackAnswers,
+        List<UpdateHandler> updateHandlers,
+        List<BotMembershipHandler> membershipHandlers,
+        BotLabels labels,
+        Duration chatIdleTtl,
+        Clock clock,
+        ResponseExecutor responses,
+        Duration refusalTtl
+    ) {
         this.commandsFactory = commandsFactory;
         this.authInterceptor = authInterceptor;
         this.messageExecutor = messageExecutor;
@@ -326,6 +360,7 @@ public class TelegramUpdateHandler {
         this.chatIdleTtl = Objects.requireNonNull(chatIdleTtl, "chatIdleTtl");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.responses = responses;
+        this.refusalTtl = Objects.requireNonNull(refusalTtl, "refusalTtl");
     }
 
     /** A failed dispatch ends the chat's stream with its error. */
@@ -509,13 +544,17 @@ public class TelegramUpdateHandler {
 
     /**
      * Shows a refusal on the update it answers: on a tap a toast, an alert when it is longer, and a message that stays
-     * until closed when it is too long for either.
+     * until closed when it is too long for either; on a typed message a reply that deletes itself.
      */
     private Flux<PartialBotApiMethod<?>> refused(Refusal refusal, CommandContext context) {
         var text = refusalText(refusal, context);
         var acting = context.getCurrentUpdate().orElse(context.getCommandUpdate());
         var tap = acting.getUpdate().getCallbackQuery();
         if (tap == null) {
+            var typed = acting.getUpdate().getMessage();
+            if (typed != null && !text.isEmpty()) {
+                repliedTo(typed, text, context);
+            }
             return Flux.empty();
         }
         if (text.length() > MAX_ANSWER_LENGTH) {
@@ -533,6 +572,26 @@ public class TelegramUpdateHandler {
             .showAlert(text.length() > MAX_TOAST_LENGTH ? Boolean.TRUE : null)
             .build();
         return executed(Mono.just(answer), context);
+    }
+
+    /**
+     * Replies to a typed message with {@code text} and a close row, deleted after the refusal TTL. A private
+     * conversation's reply goes only to its member, who {@code EphemeralSends} replies to itself.
+     */
+    private void repliedTo(Message typed, String text, CommandContext context) {
+        var send = SendMessage.builder()
+            .chatId(String.valueOf(typed.getChatId()))
+            .businessConnectionId(typed.getBusinessConnectionId())
+            .text(text)
+            .replyParameters(context.isEphemeral() ? null : ReplyParameters.builder()
+                .messageId(typed.getMessageId())
+                .allowSendingWithoutReply(true)
+                .build())
+            .replyMarkup(closeKeyboard())
+            .build();
+        if (executeResult(send, context) instanceof Message reply && refusalTtl.isPositive()) {
+            deletionTimers.schedule(MessageRef.of(reply), refusalTtl);
+        }
     }
 
     /** The refusal's text as its viewer reads it, without markup. */

@@ -338,6 +338,15 @@ class SessionBotAutoConfigurationTest {
     }
 
     @Test
+    void refusalTtlBinds() {
+        activeRunner.run(context -> assertThat(context.getBean(SessionBotProperties.class).getRefusalTtl())
+                .isEqualTo(Duration.ofMinutes(1)));
+        activeRunner.withPropertyValues("sessionbot.telegram.refusal-ttl=30s")
+                .run(context -> assertThat(context.getBean(SessionBotProperties.class).getRefusalTtl())
+                        .isEqualTo(Duration.ofSeconds(30)));
+    }
+
+    @Test
     void timeZoneAndQuickAnswersBind() {
         activeRunner.run(context -> {
             var properties = context.getBean(SessionBotProperties.class);
