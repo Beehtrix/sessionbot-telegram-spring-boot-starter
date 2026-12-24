@@ -16,6 +16,13 @@
   command, fallback or action method that takes `@Resolved T` runs; `@Resolved Optional<T>` takes an empty result.
   Startup fails on two resolvers of one type, a resolver whose type it cannot read, a generic type on either side,
   a misplaced `@Resolved`, and, with a token, on a `@Resolved` type without a resolver.
+- `Refusal` (#171): a command or handler that fails with one, or whose error an `ErrorHandler` answers with one, has
+  it shown where the person looks.
+  - On a tap, a toast for up to 40 characters, an alert for up to 200, and a message that stays until closed for
+    more.
+  - On a typed message, a reply that deletes itself after `sessionbot.telegram.refusal-ttl` (1 minute).
+  - The conversation ends; in a private chat its prompts are deleted. It is logged at INFO without a stack trace.
+- `Text.plain()`: a text as Telegram shows it, without markup.
 
 ### Changed
 
@@ -33,6 +40,10 @@
   - A toast's message deletes itself after `sessionbot.telegram.late-answer-ttl` (1 minute); an alert's stays until
     it is closed.
   - `late-answer-ttl: 0` keeps the old behaviour.
+- `ErrorHandler.handle` returns `Mono<?>` (#171): a Telegram method, a `Refusal` or a `Response`. An existing handler
+  compiles as it is; code that calls `handle` itself gets a `Mono<?>`.
+- A failed command or handler in a private chat is answered in its conversation, before its tap is answered, as a
+  group's already was (#171). An `ErrorHandler`'s answer to the tap now reaches it.
 
 ### Deprecated
 

@@ -118,7 +118,8 @@ Options come from `@Rendering(options = ...)`, an `OptionsProvider` bean (`@Rend
 ## Auth & errors
 
 - `AuthInterceptor.intercept(context) → Mono<Boolean>` gates every command (default bean allows all). Return `false` → `BotAuthException`.
-- `ErrorHandlerFactory` dispatches thrown errors to `ErrorHandler` beans by exception type; `BotCommandErrorHandler` and `BotAuthErrorHandler` are the defaults. Domain exceptions: `BotCommandException`, `BotAuthException` (both carry the `CommandContext`).
+- `ErrorHandlerFactory` dispatches thrown errors to `ErrorHandler` beans by exception type; `BotCommandErrorHandler` and `BotAuthErrorHandler` are the defaults. Domain exceptions: `BotCommandException`, `BotAuthException` (both carry the `CommandContext`). A handler answers with a method, a `Refusal` or a `Response` (`Mono<?>`); a `Refusal` in the chain is taken only by a handler for `Refusal` or a subclass, else it answers itself.
+- A failed dispatch is answered inside `TelegramUpdateHandler` (`answeredFailure`, through `handleUpdates`' and `handleFree`'s `failed`, which `CommandsSessionBot` sets to `ErrorHandlerFactory::handle`), before the tap is settled, in every chat: a method executed, a `Response` carried out, a `Refusal` shown by `refused` (a tap's toast up to 40 units, alert up to 200, else a message with a close row through the helper `showLate` uses; a typed message's reply, deleted after `refusal-ttl`). A group ends the member's conversation as before; a private chat's stream ends, and after a refusal its prompts are deleted. A refusal is logged at INFO, anything else at WARN.
 
 ## Command guards
 

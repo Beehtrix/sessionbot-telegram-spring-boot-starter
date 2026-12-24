@@ -400,6 +400,12 @@ public class TelegramUpdateHandler {
      * unless the handler answers it itself; errors reach the caller, the tap answered all the same.
      */
     public Flux<PartialBotApiMethod<?>> handleFree(UpdateWrapper update) {
+        return handleFree(update, Flux::error);
+    }
+
+    /** As {@link #handleFree(UpdateWrapper)}, with a failure answered by {@code failed} as a chat's is. */
+    public Flux<PartialBotApiMethod<?>> handleFree(
+        UpdateWrapper update, Function<Throwable, ? extends Publisher<?>> failed) {
         var pending = callbackAnswers.arrived(update);
         return Flux.defer(() -> {
                 var raw = update.getUpdate();
@@ -411,6 +417,7 @@ public class TelegramUpdateHandler {
                         return Flux.empty();
                     });
             })
+            .onErrorResume(error -> answeredFailure(error, CommandContext.of(update.getUpdate()), failed))
             .doFinally(signal -> pending.settle())
             .contextWrite(Context.of(CallbackAnswers.Pending.class, pending));
     }
@@ -519,7 +526,7 @@ public class TelegramUpdateHandler {
      * refusal at INFO, anything else at WARN with the error. A refusal in a private chat also deletes its prompts, as
      * a group's failure does: retrying from them cannot help.
      */
-    private Flux<PartialBotApiMethod<?>> answeredFailure(Throwable error, ConversationState context,
+    private Flux<PartialBotApiMethod<?>> answeredFailure(Throwable error, CommandContext context,
                                                         Function<Throwable, ? extends Publisher<?>> failed) {
         return Flux.<Object>from(failed.apply(error))
             .collectList()
@@ -535,10 +542,11 @@ public class TelegramUpdateHandler {
                     .concatMap(answer -> answer instanceof Refusal refusal
                         ? refused(refusal, context)
                         : executed(resolved(() -> Mono.just(answer), context), context));
-                if (refusals.isEmpty() || context.inGroup()) {
+                if (refusals.isEmpty() || !(context instanceof ConversationState conversation)
+                    || conversation.inGroup()) {
                     return shown;
                 }
-                return shown.concatWith(Mono.fromRunnable(() -> deletePrompts(context)));
+                return shown.concatWith(Mono.fromRunnable(() -> deletePrompts(conversation)));
             });
     }
 

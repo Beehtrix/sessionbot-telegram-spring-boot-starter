@@ -15,6 +15,7 @@ import io.github.baevkir.sessionbot.error.Refusal;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.handler.TextHandler;
+import io.github.baevkir.sessionbot.handler.UpdateHandler;
 import io.github.baevkir.sessionbot.screen.Response;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.AfterEach;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
+import org.reactivestreams.Publisher;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -29,6 +31,7 @@ import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
+import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
@@ -290,6 +293,48 @@ class RefusalsTest {
 
         assertThat(sends).isEmpty();
         assertThat(answers).singleElement().satisfies(answer -> assertThat(answer.getText()).isNull());
+    }
+
+    @Test
+    void aRefusalOnAnInlineTapIsItsAnswer() {
+        var tap = Fixtures.wrap(Fixtures.inlineTapUpdate(1, "inline-1", "x"));
+
+        withInlineRefusal("No").handleFree(tap, errorHandlers::handle).collectList().block(Duration.ofSeconds(5));
+
+        assertThat(answers).extracting(AnswerCallbackQuery::getText).containsExactly("No");
+    }
+
+    @Test
+    void aLongRefusalOnAnInlineTapIsDroppedWithAWarning(CapturedOutput output) {
+        var tap = Fixtures.wrap(Fixtures.inlineTapUpdate(1, "inline-1", "x"));
+
+        withInlineRefusal("x".repeat(201)).handleFree(tap, errorHandlers::handle).collectList()
+            .block(Duration.ofSeconds(5));
+
+        assertThat(sends).isEmpty();
+        assertThat(output.getAll().lines()).anyMatch(line -> line.contains("WARN") && line.contains("too long"));
+        assertThat(answers).singleElement().satisfies(answer -> assertThat(answer.getText()).isNull());
+    }
+
+    /** A handler of inline taps that refuses each with {@code text}. */
+    private TelegramUpdateHandler withInlineRefusal(String text) {
+        var refusing = new UpdateHandler() {
+            @Override
+            public boolean supports(Update update) {
+                return update.hasCallbackQuery();
+            }
+
+            @Override
+            public Publisher<?> handle(CommandContext context, Update update) {
+                return Mono.error(new Refusal(text));
+            }
+        };
+        return new TelegramUpdateHandler(commandsFactory, ALLOW, executor,
+            List.of(), List.of(), List.of(), List.of(), List.of(),
+            new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), Fixtures.BOT_USERNAME, List.of(), List.of(),
+            timers, new CallbackAnswers(executor, Duration.ofSeconds(30), Duration.ofMinutes(1), Schedulers.parallel()),
+            List.of(refusing), List.of(), Fixtures.labels(Locale.ENGLISH), Duration.ofMinutes(30), Clock.systemUTC(),
+            responses, Duration.ofMinutes(1));
     }
 
     private TelegramUpdateHandler handler() {

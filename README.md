@@ -983,6 +983,50 @@ or tap would arrive). To change the rest of the request (its limit or timeout), 
 `GetUpdatesFactory` bean. An app that declares its own `TelegramBotsLongPollingApplication` registers the bot
 itself, so it passes the `GetUpdatesFactory` to `registerBot` for these to apply.
 
+## Refusals
+
+A command that refuses (not allowed, gone, already done) fails with a `Refusal`, and the starter shows it where the
+person is looking:
+
+```java
+@OnCommand(value = "parent", description = "Make a member a parent")
+public Mono<Screen> makeParent(@Parameter("member") String member) {
+    return family.isAdult(member)
+        ? family.makeParent(member).thenReturn(Screen.of(Text.of(member, " is a parent now.")))
+        : Mono.error(new Refusal("Only an adult of this family can be a parent."));
+}
+```
+
+- **On a tap:** a toast for up to 40 characters, an alert for up to 200, inside the tap's timeout. A longer text is
+  a message with a close button that stays until it is closed. The card stays as it is. A refusal that comes after
+  `callback-answer-timeout` is shown as a late answer is (see Parameters).
+- **On a typed command, answer or text:** a reply to it with a close button. It deletes itself after
+  `sessionbot.telegram.refusal-ttl` (1 minute); `refusal-ttl: 0` keeps it until it is closed. In a private group
+  conversation only its member sees it.
+- **The conversation ends.** In a private chat its prompts are deleted, as a group's are; the card and the person's
+  own messages stay.
+- **Logged at INFO** with its text and without a stack trace, since it is no failure.
+
+The text is plain (`new Refusal("…")`) or a `Text` whose labels are resolved in the viewer's language
+(`new Refusal(Text.t("refusal.adultOnly", member))`). Either way it is shown without markup: a tap's answer takes
+none.
+
+An app maps its own exceptions in one place: an `ErrorHandler` may answer with a `Refusal` or a `Response` as well
+as with a Telegram method. Its handler is found through the cause chain of the error the command failed with.
+
+```java
+@Component
+class ApiRefusals implements ErrorHandler<ApiException> {
+    public Mono<Refusal> handle(ApiException error) {
+        return Mono.just(new Refusal(Text.t("refusal." + error.getCode())));
+    }
+}
+```
+
+A `Response` re-renders the card as well, say for a list that was deleted:
+`Mono.just(Response.onCard(gone).alert("This list was deleted."))`. Only a handler for `Refusal` or a subclass takes
+a `Refusal`; a catch-all `ErrorHandler<RuntimeException>` does not hide it.
+
 ## Authentication
 
 `AuthInterceptor.intercept(CommandContext) -> Mono<Boolean>` gates every command before it runs. The
@@ -1395,6 +1439,7 @@ condition the starter itself uses.
 | `sessionbot.telegram.permit-commands` | *(empty)* | Commands that run without consulting the `AuthInterceptor` (see Authentication above). |
 | `sessionbot.telegram.file-timeout` | `15s` | How long each `FileDownloader` attempt waits for Telegram (see Bare updates above). |
 | `sessionbot.telegram.callback-answer-timeout` | `3s` | How long a button tap may take before it is answered anyway, so its button stops spinning. |
+| `sessionbot.telegram.refusal-ttl` | `1m` | How long the reply that shows a refusal of a typed message stays. `0` keeps it until it is closed (see Refusals above). |
 | `sessionbot.telegram.late-answer-ttl` | `1m` | How long the message that shows a toast which came after `callback-answer-timeout` stays; an alert's stays until it is closed. `0` drops such an answer, as before 0.11.0 (see Parameters above). |
 | `sessionbot.telegram.allowed-updates` | *(empty: all but `chat_member` and reactions)* | The kinds of update Telegram sends, by Telegram's names, replacing its default (see Every other update above). An unknown name fails startup. |
 
@@ -1423,7 +1468,8 @@ name-qualified ones below, the same bean name:
 When a command throws, the default `botCommandErrorHandler` logs the error and replies with a
 generic, localized "something went wrong" — never the exception's own message, which may expose
 internals. To show a user a specific reply, declare an `ErrorHandler<YourException>` bean; a handler
-also covers subclasses of its exception type, and the most specific one wins.
+also covers subclasses of its exception type, and the most specific one wins. It may answer with a `Refusal` or a
+`Response` (see Refusals above), which is shown in the conversation the command failed in.
 
 A `CommandGuard` is not one of these beans — it is resolved by the type named in `@Guarded`, so it
 only needs to exist, under any bean name.

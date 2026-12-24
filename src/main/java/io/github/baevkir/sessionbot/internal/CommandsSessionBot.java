@@ -107,7 +107,7 @@ public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
 
     /** On its own, never behind a chat's dispatch; a failure goes to the error handlers, as a chat's does. */
     private Flux<PartialBotApiMethod<?>> handleFree(UpdateWrapper update) {
-        return Flux.defer(() -> updateHandler.handleFree(update))
+        return Flux.defer(() -> updateHandler.handleFree(update, errorHandler::handle))
             .subscribeOn(Schedulers.boundedElastic())
             .onErrorResume(error -> {
                 log.warn("Handling update {} failed", update.getUpdate().getUpdateId(), error);
