@@ -997,15 +997,18 @@ public Mono<Screen> makeParent(@Parameter("member") String member) {
 }
 ```
 
-- **On a tap:** a toast for up to 40 characters, an alert for up to 200, inside the tap's timeout. A longer text is
-  a message with a close button that stays until it is closed. The card stays as it is. A refusal that comes after
-  `callback-answer-timeout` is shown as a late answer is (see Parameters).
+- **On a tap:** a toast for up to 40 UTF-16 units (an emoji takes two), an alert for up to 200, inside the tap's
+  timeout. A longer text is a message with a close button that stays until it is closed; outside a private chat
+  only the tapper sees it. The card stays as it is. A refusal that comes after `callback-answer-timeout` is shown as
+  a late answer is (see Parameters). On a tap of an inline message, a longer text is dropped with a warning: there
+  is no chat to show it in.
 - **On a typed command, answer or text:** a reply to it with a close button. It deletes itself after
   `sessionbot.telegram.refusal-ttl` (1 minute); `refusal-ttl: 0` keeps it until it is closed. In a private group
   conversation only its member sees it.
 - **The conversation ends.** In a private chat its prompts are deleted, as a group's are; the card and the person's
   own messages stay.
-- **Logged at INFO** with its text and without a stack trace, since it is no failure.
+- **Logged at INFO** with its text and without a stack trace, since it is no failure. A refused text, photo or
+  other update outside a command keeps the updates queued behind it.
 
 The text is plain (`new Refusal("…")`) or a `Text` whose labels are resolved in the viewer's language
 (`new Refusal(Text.t("refusal.adultOnly", member))`). Either way it is shown without markup: a tap's answer takes
@@ -1025,7 +1028,11 @@ class ApiRefusals implements ErrorHandler<ApiException> {
 
 A `Response` re-renders the card as well, say for a list that was deleted:
 `Mono.just(Response.onCard(gone).alert("This list was deleted."))`. Only a handler for `Refusal` or a subclass takes
-a `Refusal`; a catch-all `ErrorHandler<RuntimeException>` does not hide it.
+a `Refusal`; a catch-all `ErrorHandler<RuntimeException>` does not hide it. A label the bundle lacks shows the
+generic error instead, with a warning naming the key.
+
+A `CommandGuard` that fails with a `Refusal` denies the command, as any guard error does, and the
+`GuardDeniedHandler` answers: a guard is asked for `/help` and the menus too, where nothing could show it.
 
 ## Authentication
 

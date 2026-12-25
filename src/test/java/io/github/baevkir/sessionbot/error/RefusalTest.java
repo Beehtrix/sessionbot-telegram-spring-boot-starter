@@ -23,6 +23,11 @@ class RefusalTest {
     }
 
     @Test
+    void aRefusalOfALabelNamesOnlyItsKey() {
+        assertThat(new Refusal(Text.t("refusal.adultOnly", "Bob")).getMessage()).isEqualTo("{refusal.adultOnly}");
+    }
+
+    @Test
     void aRefusalNeedsAText() {
         assertThatThrownBy(() -> new Refusal((String) null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new Refusal((Text) null)).isInstanceOf(NullPointerException.class);

@@ -27,12 +27,8 @@ public class Refusal extends RuntimeException {
         return text;
     }
 
-    /** For logs: the text as shown, or the text itself while a label in it is unresolved. */
+    /** For logs: the text as shown, each label as its key in braces, without its arguments. */
     private static String messageOf(Text text) {
-        try {
-            return text.plain();
-        } catch (IllegalStateException unresolved) {
-            return text.toString();
-        }
+        return text.resolve((key, arguments) -> "{" + key + "}").plain();
     }
 }

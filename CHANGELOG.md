@@ -43,7 +43,9 @@
 - `ErrorHandler.handle` returns `Mono<?>` (#171): a Telegram method, a `Refusal` or a `Response`. An existing handler
   compiles as it is; code that calls `handle` itself gets a `Mono<?>`.
 - A failed command or handler in a private chat is answered in its conversation, before its tap is answered, as a
-  group's already was (#171). An `ErrorHandler`'s answer to the tap now reaches it.
+  group's already was (#171). An `ErrorHandler`'s answer to the tap now reaches it. The failure is logged as
+  `Dispatch for … in chat … failed` instead of `Handling pipeline error in chat …`. A failed text, photo or other
+  update outside a command no longer ends the chat's stream, so the updates queued behind it are kept.
 
 ### Deprecated
 

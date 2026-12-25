@@ -17,6 +17,7 @@ import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.handler.TextHandler;
 import io.github.baevkir.sessionbot.handler.UpdateHandler;
 import io.github.baevkir.sessionbot.screen.Response;
+import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -89,7 +90,7 @@ class RefusalsTest {
         commandsFactory.start();
         errorHandlers = new ErrorHandlerFactory(List.<ErrorHandler<?>>of(
             new BotCommandErrorHandler(labels), new BotAuthErrorHandler(labels), new MappedHandler(),
-            new GoneHandler()));
+            new GoneHandler(), new BrokenAnswerHandler()));
         errorHandlers.init();
         var telegramClient = Mockito.mock(TelegramClient.class);
         Mockito.when(telegramClient.execute(any(BotApiMethod.class))).thenAnswer(invocation -> {
@@ -316,6 +317,71 @@ class RefusalsTest {
         assertThat(answers).singleElement().satisfies(answer -> assertThat(answer.getText()).isNull());
     }
 
+    @Test
+    void aRefusalThrownByTheAuthInterceptorInAPrivateChatIsShown() {
+        AuthInterceptor membersOnly = context -> {
+            throw new Refusal("Members only");
+        };
+
+        run(handler(membersOnly, Duration.ofSeconds(30), Duration.ofMinutes(1), List.of()),
+            typed(1, 10, "/deny briefly"));
+
+        assertThat(sends).extracting(SendMessage::getText).containsExactly("Members only");
+    }
+
+    @Test
+    void aRefusalWithAMissingLabelShowsTheGenericErrorAndKeepsTheGroupGoing(CapturedOutput output) {
+        run(handler(), Fixtures.wrap(Fixtures.groupTapUpdate(1, 777, Fixtures.alice(), "/deny?missing")),
+            Fixtures.wrap(Fixtures.groupTapUpdate(2, 778, Fixtures.bob(), "/deny?briefly")));
+
+        assertThat(answers).extracting(AnswerCallbackQuery::getText).containsExactly(
+            Fixtures.labels(Locale.ENGLISH).errorGeneric(Fixtures.contextFor("/deny")), "No");
+        assertThat(output.getAll().lines()).anyMatch(line -> line.contains("WARN") && line.contains("no.such.key"));
+    }
+
+    @Test
+    void aFailureAnswerThatFailsKeepsTheGroupGoing() {
+        run(handler(), Fixtures.wrap(Fixtures.groupTapUpdate(1, 777, Fixtures.alice(), "/deny?broken")),
+            Fixtures.wrap(Fixtures.groupTapUpdate(2, 778, Fixtures.bob(), "/deny?briefly")));
+
+        assertThat(answers).extracting(AnswerCallbackQuery::getText).contains("No");
+    }
+
+    @Test
+    void aRefusedTextKeepsTheTextsQueuedBehindIt() {
+        TextHandler echo = (context, text) -> "hello".equals(text)
+            ? Mono.error(new Refusal("Not now"))
+            : Mono.just(SendMessage.builder().chatId(context.getChatId()).text("echo " + text).build());
+
+        run(handler(Duration.ofSeconds(30), Duration.ofMinutes(1), List.of(echo)), typed(1, 12, "hello"),
+            typed(2, 13, "world"));
+
+        assertThat(sends).extracting(SendMessage::getText).containsExactly("Not now", "echo world");
+    }
+
+    @Test
+    void aRefusalTheAppHandlesIsLoggedAtInfo(CapturedOutput output) {
+        var quiet = new ErrorHandlerFactory(List.<ErrorHandler<?>>of(
+            new BotCommandErrorHandler(Fixtures.labels(Locale.ENGLISH)), new QuietRefusals()));
+        quiet.init();
+
+        handler().handleUpdates(Flux.just(tap("/deny?briefly")), quiet::handle).collectList()
+            .block(Duration.ofSeconds(5));
+
+        assertThat(output.getAll().lines()).anyMatch(line -> line.contains("INFO") && line.contains("No"));
+        assertThat(output.getAll().lines()).noneMatch(line -> line.contains("WARN"));
+        assertThat(output.getAll().lines()).noneMatch(line -> line.startsWith("\tat "));
+    }
+
+    @Test
+    void aRefusalAfterAPromptDeletesThePromptAndKeepsTheCard() {
+        run(handler(), tap("/deny?ask"), typed(2, 11, "Bob"));
+
+        var prompt = sent.getFirst().getMessageId();
+        assertThat(calls).filteredOn(DeleteMessage.class::isInstance).map(DeleteMessage.class::cast)
+            .extracting(DeleteMessage::getMessageId).containsExactly(prompt);
+    }
+
     /** A handler of inline taps that refuses each with {@code text}. */
     private TelegramUpdateHandler withInlineRefusal(String text) {
         var refusing = new UpdateHandler() {
@@ -346,7 +412,12 @@ class RefusalsTest {
     }
 
     private TelegramUpdateHandler handler(Duration answerTimeout, Duration refusalTtl, List<TextHandler> textHandlers) {
-        return new TelegramUpdateHandler(commandsFactory, ALLOW, executor,
+        return handler(ALLOW, answerTimeout, refusalTtl, textHandlers);
+    }
+
+    private TelegramUpdateHandler handler(AuthInterceptor authInterceptor, Duration answerTimeout,
+                                          Duration refusalTtl, List<TextHandler> textHandlers) {
+        return new TelegramUpdateHandler(commandsFactory, authInterceptor, executor,
             List.of(), List.of(), textHandlers, List.of(), List.of(),
             new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), Fixtures.BOT_USERNAME, List.of(), List.of(),
             timers, new CallbackAnswers(executor, answerTimeout, Duration.ofMinutes(1), Schedulers.parallel()),
@@ -371,6 +442,20 @@ class RefusalsTest {
         @Override
         public Mono<Refusal> handle(IllegalStateException exception) {
             return Mono.just(new Refusal("Mapped"));
+        }
+    }
+
+    static class BrokenAnswerHandler implements ErrorHandler<ArithmeticException> {
+        @Override
+        public Mono<Response> handle(ArithmeticException exception) {
+            return Mono.just(Response.onCard(Screen.of(Text.of(""))));
+        }
+    }
+
+    static class QuietRefusals implements ErrorHandler<Refusal> {
+        @Override
+        public Mono<SendMessage> handle(Refusal exception) {
+            return Mono.empty();
         }
     }
 
@@ -407,6 +492,16 @@ class RefusalsTest {
         @CommandMethod(arguments = "label")
         public Mono<SendMessage> label() {
             return Mono.error(new Refusal(Text.t("action.stale")));
+        }
+
+        @CommandMethod(arguments = "missing")
+        public Mono<SendMessage> missing() {
+            return Mono.error(new Refusal(Text.t("no.such.key")));
+        }
+
+        @CommandMethod(arguments = "broken")
+        public Mono<SendMessage> broken() {
+            return Mono.error(new ArithmeticException("broken"));
         }
 
         @CommandMethod(arguments = "mapped")
