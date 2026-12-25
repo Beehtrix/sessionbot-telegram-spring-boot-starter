@@ -189,4 +189,19 @@ class TextTest {
         var text = lines(of("a", bold("b")), link("c", "https://e.com"), trusted("<i>d</i>"));
         assertThat(text.resolve((key, arguments) -> "x")).isEqualTo(text);
     }
+
+    @Test
+    void plainDropsTagsAndDecodesEntities() {
+        assertThat(of(bold("a & b"), " ", trusted("<i>x</i>&lt;&#33;")).plain()).isEqualTo("a & b x<!");
+    }
+
+    @Test
+    void plainKeepsTheSeparators() {
+        assertThat(lines(bold("a"), "b").plain()).isEqualTo("a\nb");
+    }
+
+    @Test
+    void plainOfAnUnresolvedLabelFails() {
+        assertThatThrownBy(() -> t("key").plain()).isInstanceOf(IllegalStateException.class);
+    }
 }

@@ -7,6 +7,7 @@ import io.github.baevkir.sessionbot.handler.ContactHandler;
 import io.github.baevkir.sessionbot.handler.DocumentHandler;
 import io.github.baevkir.sessionbot.error.BotAuthException;
 import io.github.baevkir.sessionbot.error.BotCommandException;
+import io.github.baevkir.sessionbot.error.Refusal;
 import io.github.baevkir.sessionbot.guard.GuardContext;
 import io.github.baevkir.sessionbot.guard.GuardDeniedHandler;
 import io.github.baevkir.sessionbot.CommandContext;
@@ -36,6 +37,7 @@ import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMet
 import org.telegram.telegrambots.meta.api.methods.send.CallbackReplyMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
 import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.ReplyParameters;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -52,6 +54,7 @@ import reactor.util.context.ContextView;
 import java.io.Serializable;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -76,11 +79,17 @@ public class TelegramUpdateHandler {
 
     /** How long a group member's conversation outlives their last update, unless the configuration says otherwise. */
     public static final Duration DEFAULT_CHAT_IDLE_TTL = Duration.ofMinutes(30);
+    /** How long the reply showing a refusal to a typed message stays by default. */
+    public static final Duration DEFAULT_REFUSAL_TTL = Duration.ofMinutes(1);
 
     /** Characters a routed command id may not carry, since they would change what its typed text means. */
     private static final String RESERVED_IN_COMMAND = CommandConstants.COMMAND_START + CommandConstants.ADDRESSEE_SEPARATOR
         + CommandConstants.COMMAND_PARAMETERS_SEPARATOR + CommandConstants.PARAMETER_SEPARATOR
         + CommandConstants.DYNAMIC_PARAMETERS_SEPARATOR;
+    /** The longest refusal a tap gets as a toast; a longer one is an alert. */
+    private static final int MAX_TOAST_LENGTH = 40;
+    /** The longest text Telegram takes in a tap's answer. */
+    private static final int MAX_ANSWER_LENGTH = 200;
 
     private final CommandsFactory commandsFactory;
     private final AuthInterceptor authInterceptor;
@@ -102,6 +111,7 @@ public class TelegramUpdateHandler {
     private final Duration chatIdleTtl;
     private final Clock clock;
     private final ResponseExecutor responses;
+    private final Duration refusalTtl;
 
     public TelegramUpdateHandler(
         CommandsFactory commandsFactory,
@@ -301,6 +311,36 @@ public class TelegramUpdateHandler {
         Clock clock,
         ResponseExecutor responses
     ) {
+        this(commandsFactory, authInterceptor, messageExecutor, documentHandlers, contactHandlers, textHandlers,
+            photoHandlers, permitCommands, guardDeniedHandler, botUsername, replyHandlers, textRouters, deletionTimers,
+            callbackAnswers, updateHandlers, membershipHandlers, labels, chatIdleTtl, clock, responses,
+            DEFAULT_REFUSAL_TTL);
+    }
+
+    /** {@code refusalTtl}: how long the reply showing a refusal to a typed message stays; zero keeps it. */
+    public TelegramUpdateHandler(
+        CommandsFactory commandsFactory,
+        AuthInterceptor authInterceptor,
+        MessageExecutor messageExecutor,
+        List<DocumentHandler> documentHandlers,
+        List<ContactHandler> contactHandlers,
+        List<TextHandler> textHandlers,
+        List<PhotoHandler> photoHandlers,
+        List<String> permitCommands,
+        GuardDeniedHandler guardDeniedHandler,
+        String botUsername,
+        List<ReplyHandler> replyHandlers,
+        List<TextRouter> textRouters,
+        DeletionTimers deletionTimers,
+        CallbackAnswers callbackAnswers,
+        List<UpdateHandler> updateHandlers,
+        List<BotMembershipHandler> membershipHandlers,
+        BotLabels labels,
+        Duration chatIdleTtl,
+        Clock clock,
+        ResponseExecutor responses,
+        Duration refusalTtl
+    ) {
         this.commandsFactory = commandsFactory;
         this.authInterceptor = authInterceptor;
         this.messageExecutor = messageExecutor;
@@ -321,6 +361,7 @@ public class TelegramUpdateHandler {
         this.chatIdleTtl = Objects.requireNonNull(chatIdleTtl, "chatIdleTtl");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.responses = responses;
+        this.refusalTtl = Objects.requireNonNull(refusalTtl, "refusalTtl");
     }
 
     /** A failed dispatch ends the chat's stream with its error. */
@@ -329,11 +370,12 @@ public class TelegramUpdateHandler {
     }
 
     /**
-     * In a group, a member's failed dispatch ends only that member's conversation, and {@code memberFailed} answers
-     * it; anywhere else it ends the chat's stream with its error.
+     * A failed dispatch is answered in its conversation by {@code failed}: a method is executed, a {@link Refusal}
+     * shown where its person looks, a {@code Response} carried out. In a group it ends only the member's
+     * conversation; anywhere else it ends the chat's stream, as the conversation's close does.
      */
     public Flux<PartialBotApiMethod<?>> handleUpdates(
-        Flux<UpdateWrapper> updates, Function<Throwable, Publisher<? extends PartialBotApiMethod<?>>> memberFailed) {
+        Flux<UpdateWrapper> updates, Function<Throwable, ? extends Publisher<?>> failed) {
         Assert.notNull(updates, "Updates is null.");
         return Flux.defer(() -> {
             // What each member's next update folds into. It is read when that update's turn comes, after
@@ -344,7 +386,7 @@ public class TelegramUpdateHandler {
                 // a tap's deadline counts from its arrival, while it waits for its turn; the prefetch lets
                 // updates arrive here ahead of their turn, which is still taken strictly one at a time
                 .map(callbackAnswers::arrived)
-                .concatMap(pending -> Mono.defer(() -> handle(pending.update(), conversations, memberFailed))
+                .concatMap(pending -> Mono.defer(() -> handle(pending.update(), conversations, failed))
                     .doFinally(signal -> pending.settle())
                     .contextWrite(Context.of(CallbackAnswers.Pending.class, pending)), Queues.XS_BUFFER_SIZE)
                 .takeUntil(DispatchOutcome::endsStream)
@@ -359,6 +401,12 @@ public class TelegramUpdateHandler {
      * unless the handler answers it itself; errors reach the caller, the tap answered all the same.
      */
     public Flux<PartialBotApiMethod<?>> handleFree(UpdateWrapper update) {
+        return handleFree(update, Flux::error);
+    }
+
+    /** As {@link #handleFree(UpdateWrapper)}, with a failure answered by {@code failed} as a chat's is. */
+    public Flux<PartialBotApiMethod<?>> handleFree(
+        UpdateWrapper update, Function<Throwable, ? extends Publisher<?>> failed) {
         var pending = callbackAnswers.arrived(update);
         return Flux.defer(() -> {
                 var raw = update.getUpdate();
@@ -370,6 +418,7 @@ public class TelegramUpdateHandler {
                         return Flux.empty();
                     });
             })
+            .onErrorResume(error -> answeredFailure(error, CommandContext.of(update.getUpdate()), failed))
             .doFinally(signal -> pending.settle())
             .contextWrite(Context.of(CallbackAnswers.Pending.class, pending));
     }
@@ -392,8 +441,7 @@ public class TelegramUpdateHandler {
     }
 
     private Mono<DispatchOutcome> handle(
-        UpdateWrapper update, ChatConversations conversations,
-        Function<Throwable, Publisher<? extends PartialBotApiMethod<?>>> memberFailed) {
+        UpdateWrapper update, ChatConversations conversations, Function<Throwable, ? extends Publisher<?>> failed) {
         if (isCloseTap(update)) {
             // the close button deletes its message and leaves the conversations as they were
             return closeTapped(update).thenReturn(new DispatchOutcome(false, List.of()));
@@ -407,10 +455,14 @@ public class TelegramUpdateHandler {
         if (!GroupChats.isGroup(update.getChatType())) {
             // any chat but a group has one conversation, whoever sends: its close ends the chat's stream
             var context = folded(update, null, conversations);
-            return dispatch(context, continued -> conversations.put(null, continued))
+            // a failed command ends the stream as its close would; a bare update's failure keeps those queued behind it
+            return Flux.defer(() -> dispatch(context, continued -> conversations.put(null, continued)))
                 .collectList()
                 .map(results -> new DispatchOutcome(ContextState.close.equals(conversations.of(null).getState()),
-                    results));
+                    results))
+                .onErrorResume(error -> answeredFailure(error, context, failed)
+                    .collectList()
+                    .map(answers -> new DispatchOutcome(context.hasCommand(), answers)));
         }
         // a member idle past the TTL has lost their conversation by the time the chat's next update comes
         conversations.expire().forEach(this::deletePrompts);
@@ -418,11 +470,11 @@ public class TelegramUpdateHandler {
         return switch (GroupChats.route(update, conversations, botUsername, commandsFactory::knows)) {
             case OPEN -> {
                 replaceOpen(member, update, conversations);
-                yield converse(member, folded(update, member, conversations), conversations, memberFailed);
+                yield converse(member, folded(update, member, conversations), conversations, failed);
             }
-            case CONTINUE -> converse(member, folded(update, member, conversations), conversations, memberFailed);
+            case CONTINUE -> converse(member, folded(update, member, conversations), conversations, failed);
             // a reply to a message of the bot that asked nothing: the member's own conversation stays as it was
-            case BARE -> converse(member, ConversationState.forBareUpdate(update), conversations, memberFailed);
+            case BARE -> converse(member, ConversationState.forBareUpdate(update), conversations, failed);
             case NOT_YOURS -> refusedTap(update, labels()::notYours);
             case STALE -> refusedTap(update, labels()::staleAction);
             case IGNORE -> {
@@ -449,7 +501,7 @@ public class TelegramUpdateHandler {
      */
     private Mono<DispatchOutcome> converse(
         User member, ConversationState context, ChatConversations conversations,
-        Function<Throwable, Publisher<? extends PartialBotApiMethod<?>>> memberFailed) {
+        Function<Throwable, ? extends Publisher<?>> failed) {
         return Flux.defer(() -> dispatch(context, routed -> {
                 replaceOpen(member, context.getCommandUpdate(), conversations);
                 conversations.put(member, routed);
@@ -462,14 +514,133 @@ public class TelegramUpdateHandler {
                 return new DispatchOutcome(false, results);
             })
             .onErrorResume(error -> {
-                log.warn("Dispatch for {} in chat {} failed", userName(context), context.getChatId(), error);
                 if (conversations.of(member) == context) {
                     end(member, conversations);
                 }
-                return executed(memberFailed.apply(error), context)
+                return answeredFailure(error, context, failed)
                     .collectList()
                     .map(answers -> new DispatchOutcome(false, answers));
             });
+    }
+
+    /**
+     * The error handlers' answers to a failed dispatch, each shown in its conversation, and logged once they came: a
+     * refusal at INFO, anything else at WARN with the error. A refusal in a private chat also deletes its prompts, as
+     * a group's failure does: retrying from them cannot help. Showing them never fails the chat's stream.
+     */
+    private Flux<PartialBotApiMethod<?>> answeredFailure(Throwable error, CommandContext context,
+                                                        Function<Throwable, ? extends Publisher<?>> failed) {
+        return Flux.<Object>from(failed.apply(error))
+            .collectList()
+            .flatMapMany(answers -> {
+                var resolved = answers.stream()
+                    .map(answer -> answer instanceof Refusal refusal ? new ShownRefusal(refusalText(refusal, context))
+                        : answer)
+                    .toList();
+                var refusedTexts = resolved.stream()
+                    .filter(ShownRefusal.class::isInstance)
+                    .map(answer -> ((ShownRefusal) answer).text())
+                    .toList();
+                var refused = !refusedTexts.isEmpty() || refusalIn(error).isPresent();
+                logFailure(error, context, refusedTexts);
+                var shown = Flux.fromIterable(resolved)
+                    .concatMap(answer -> answer instanceof ShownRefusal refusal
+                        ? refused(refusal.text(), context)
+                        : executed(resolved(() -> Mono.just(answer), context), context))
+                    .onErrorResume(failure -> {
+                        log.warn("The answer to a failure in chat {} could not be shown", context.getChatId(), failure);
+                        return Flux.empty();
+                    });
+                if (!refused || !(context instanceof ConversationState conversation) || conversation.inGroup()) {
+                    return shown;
+                }
+                return shown.concatWith(Mono.fromRunnable(() -> deletePrompts(conversation)));
+            });
+    }
+
+    /** A refusal, shown or handled by the app, at INFO without a stack trace; anything else at WARN with the error. */
+    private void logFailure(Throwable error, CommandContext context, List<String> refusedTexts) {
+        var texts = refusedTexts.isEmpty()
+            ? refusalIn(error).map(refusal -> List.of(refusalText(refusal, context))).orElse(List.of())
+            : refusedTexts;
+        if (texts.isEmpty()) {
+            log.warn("Dispatch for {} in chat {} failed", userName(context), context.getChatId(), error);
+            return;
+        }
+        texts.forEach(text -> log.info("Refused {} in chat {}: {}", userName(context), context.getChatId(), text));
+    }
+
+    /**
+     * Shows a refusal on the update it answers: on a tap a toast, an alert when it is longer, and a message that stays
+     * until closed when it is too long for either; on a typed message a reply that deletes itself.
+     */
+    private Flux<PartialBotApiMethod<?>> refused(String text, CommandContext context) {
+        var acting = context.getCurrentUpdate().orElse(context.getCommandUpdate());
+        var tap = acting.getUpdate().getCallbackQuery();
+        if (tap == null) {
+            var typed = acting.getUpdate().getMessage();
+            if (typed != null && !text.isEmpty()) {
+                repliedTo(typed, text, context);
+            }
+            return Flux.empty();
+        }
+        if (text.length() > MAX_ANSWER_LENGTH) {
+            if (tap.getMessage() == null) {
+                log.warn("The refusal of tap {} is too long for an alert, and an inline message has no chat to show it "
+                    + "in", tap.getId());
+            } else {
+                shownAsMessage(text, acting, null);
+            }
+            return Flux.empty();
+        }
+        var answer = AnswerCallbackQuery.builder()
+            .callbackQueryId(tap.getId())
+            .text(text.isEmpty() ? null : text)
+            .showAlert(text.length() > MAX_TOAST_LENGTH ? Boolean.TRUE : null)
+            .build();
+        return executed(Mono.just(answer), context);
+    }
+
+    /**
+     * Replies to a typed message with {@code text} and a close row, deleted after the refusal TTL. A private
+     * conversation's reply goes only to its member, who {@code EphemeralSends} replies to itself.
+     */
+    private void repliedTo(Message typed, String text, CommandContext context) {
+        var send = SendMessage.builder()
+            .chatId(String.valueOf(typed.getChatId()))
+            .businessConnectionId(typed.getBusinessConnectionId())
+            .text(text)
+            .replyParameters(context.isEphemeral() ? null : ReplyParameters.builder()
+                .messageId(typed.getMessageId())
+                .allowSendingWithoutReply(true)
+                .build())
+            .replyMarkup(closeKeyboard())
+            .build();
+        if (executeResult(send, context) instanceof Message reply && refusalTtl.isPositive()) {
+            deletionTimers.schedule(MessageRef.of(reply), refusalTtl);
+        }
+    }
+
+    /** The refusal's text as its viewer reads it, without markup; the generic error's when a label is missing. */
+    private String refusalText(Refusal refusal, CommandContext context) {
+        try {
+            return labels().resolveLabels(refusal.text(), context.getUser()).plain();
+        } catch (RuntimeException unresolved) {
+            log.warn("The refusal {} in chat {} cannot be resolved, so the generic error is shown",
+                refusal.getMessage(), context.getChatId(), unresolved);
+            return labels().errorGeneric(context);
+        }
+    }
+
+    /** The first refusal in the error's cause chain; a cause that loops back ends the chain. */
+    private static Optional<Refusal> refusalIn(Throwable error) {
+        var seen = new HashSet<Throwable>();
+        for (var current = error; current != null && seen.add(current); current = current.getCause()) {
+            if (current instanceof Refusal refusal) {
+                return Optional.of(refusal);
+            }
+        }
+        return Optional.empty();
     }
 
     /**
@@ -488,7 +659,7 @@ public class TelegramUpdateHandler {
         conversations.remove(member);
     }
 
-    /** Deletes a group conversation's prompts one by one, so a refused delete is only logged. */
+    /** Deletes a conversation's prompts one by one, so a refused delete is only logged. */
     private void deletePrompts(ConversationState conversation) {
         GroupChats.promptDeletes(conversation).forEach(this::executeResult);
     }
@@ -729,30 +900,46 @@ public class TelegramUpdateHandler {
             log.debug("Tap {} was answered after its deadline, with nothing to show", answer.getCallbackQueryId());
             return;
         }
+        var alert = Boolean.TRUE.equals(answer.getShowAlert());
+        if (shownAsMessage(answer.getText(), tap, alert ? null : ttl)) {
+            log.debug("Tap {} was answered after its deadline; its answer is shown as a message",
+                answer.getCallbackQueryId());
+        }
+    }
+
+    /**
+     * Shows {@code text} as a message with a close row in the tapped message's chat: plainly in a private chat, else
+     * only to the tapper. It deletes itself after {@code ttl}, or stays until closed without one. Whether it was sent;
+     * a refusal is logged where it is sent.
+     */
+    private boolean shownAsMessage(String text, UpdateWrapper tap, Duration ttl) {
+        var tapped = tap.getUpdate().getCallbackQuery().getMessage();
         var businessConnectionId = tapped instanceof Message tappedMessage
             ? tappedMessage.getBusinessConnectionId()
             : null;
         var send = SendMessage.builder()
             .chatId(String.valueOf(tapped.getChatId()))
             .businessConnectionId(businessConnectionId)
-            .text(answer.getText())
-            .replyMarkup(InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder()
-                .text(labels().closeButton())
-                .callbackData(DeletionTimers.CLOSE_DATA)
-                .build())).build())
+            .text(text)
+            .replyMarkup(closeKeyboard())
             .build();
         var shown = tapped.getChat().isUserChat()
             ? executeResult(send)
             : sentPrivately(send, CommandContext.of(tap.getUpdate()));
         if (!(shown instanceof Message message)) {
-            // a refusal is logged where it is sent
-            return;
+            return false;
         }
-        log.debug("Tap {} was answered after its deadline; its answer is shown as a message",
-            answer.getCallbackQueryId());
-        if (!Boolean.TRUE.equals(answer.getShowAlert())) {
+        if (ttl != null) {
             deletionTimers.schedule(MessageRef.of(message), ttl);
         }
+        return true;
+    }
+
+    private InlineKeyboardMarkup closeKeyboard() {
+        return InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder()
+            .text(labels().closeButton())
+            .callbackData(DeletionTimers.CLOSE_DATA)
+            .build())).build();
     }
 
     private Optional<Flux<PartialBotApiMethod<?>>> dispatchOutsideCommand(ConversationState context,
@@ -1067,5 +1254,9 @@ public class TelegramUpdateHandler {
      * does once its conversation closed, after all of that conversation's results (its clean-up included).
      */
     private record DispatchOutcome(boolean endsStream, List<PartialBotApiMethod<?>> results) {
+    }
+
+    /** A refusal an error handler answered with, its text resolved for its viewer. */
+    private record ShownRefusal(String text) {
     }
 }
