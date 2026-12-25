@@ -1,8 +1,8 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.error.ErrorHandler;
+import io.github.baevkir.sessionbot.error.Refusal;
 import lombok.extern.slf4j.Slf4j;
-import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import reactor.core.publisher.Mono;
 
 import org.springframework.beans.factory.SmartInitializingSingleton;
@@ -44,9 +44,17 @@ public class ErrorHandlerFactory implements SmartInitializingSingleton {
         errorHandlerMap.obtain();
     }
 
-    public Mono<? extends PartialBotApiMethod<?>> handle(Throwable exception) {
+    /**
+     * The answer of the handler for the first error in the chain that has one. A {@link Refusal} is taken only by a
+     * handler for {@code Refusal} or a subclass, else it answers itself: a catch-all handler must not hide it.
+     */
+    public Mono<?> handle(Throwable exception) {
         for (Throwable currentError : causeChain(exception).reversed()) {
             ErrorHandler<Throwable> errorHandler = findHandler(currentError.getClass());
+            if (currentError instanceof Refusal refusal && !takesRefusals(errorHandler)) {
+                log.debug("Answering with the refusal itself");
+                return Mono.just(refusal);
+            }
             if (errorHandler != null) {
                 log.debug("Handling {} with {}", currentError.getClass().getSimpleName(), errorHandler.getClass().getSimpleName());
                 return errorHandler.handle(currentError);
@@ -54,6 +62,11 @@ public class ErrorHandlerFactory implements SmartInitializingSingleton {
         }
         log.error("Error during chat bot command", exception);
         return Mono.empty();
+    }
+
+    private boolean takesRefusals(ErrorHandler<Throwable> errorHandler) {
+        return errorHandler != null && errorHandlerMap.obtain().entrySet().stream()
+            .anyMatch(entry -> entry.getValue() == errorHandler && Refusal.class.isAssignableFrom(entry.getKey()));
     }
 
     @SuppressWarnings("unchecked")

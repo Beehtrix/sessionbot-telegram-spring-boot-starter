@@ -46,6 +46,8 @@ public class SessionBotProperties {
      * until closed. Zero drops such an answer, as before 0.11.0.
      */
     private Duration lateAnswerTtl = Duration.ofMinutes(1);
+    /** How long the reply showing a refusal to a typed message stays; zero keeps it until closed. */
+    private Duration refusalTtl = Duration.ofMinutes(1);
     /**
      * The longest wait between attempts to register the bot while Telegram is unreachable at startup. The first
      * wait is 5 seconds and doubles.

@@ -187,7 +187,8 @@ public class SessionBotAutoConfiguration {
             botLabels,
             properties.getChatIdleTtl(),
             Clock.systemUTC(),
-            responseExecutor);
+            responseExecutor,
+            properties.getRefusalTtl());
     }
 
     @Bean

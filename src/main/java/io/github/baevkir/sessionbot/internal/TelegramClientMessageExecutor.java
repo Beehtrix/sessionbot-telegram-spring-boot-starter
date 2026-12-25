@@ -50,7 +50,7 @@ public class TelegramClientMessageExecutor implements MessageExecutor {
             return executeOrThrow(message);
         } catch (UnsupportedOperationException ex) {
             log.warn("Unsupported message type {}; routing through error handler", message.getClass().getSimpleName());
-            errorHandler.handle(ex).subscribe(this::execute);
+            errorHandler.handle(ex).subscribe(this::executeAnswer);
             return null;
         } catch (TelegramApiException ex) {
             log.error("Cannot execute message in chat (type={})", message.getClass().getSimpleName(), ex);
@@ -92,6 +92,15 @@ public class TelegramClientMessageExecutor implements MessageExecutor {
             return SentMessage.of(callbackOnlyResultOf(reply, method));
         }
         return SentMessage.of(executeOrThrow(method));
+    }
+
+    /** An error handler's answer: a method is executed; anything else needs a conversation to be shown in. */
+    private void executeAnswer(Object answer) {
+        if (answer instanceof PartialBotApiMethod<?> method) {
+            execute(method);
+        } else {
+            log.warn("{} cannot be shown outside a conversation, so it is not sent", answer.getClass().getSimpleName());
+        }
     }
 
     /**
